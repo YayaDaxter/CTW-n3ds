@@ -322,7 +322,8 @@ jobs:
 
   # --------------------------------------------------------------------------- third-party tools, macOS (opt-in)
   tools-mac:
-    if: github.event_name == 'workflow_dispatch' && inputs.mac
+    # a release (tag v*) always has the macOS package; a manual run only when asked (macOS minutes cost 10x)
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.mac) }}
     needs: tools                   # for the self-test data only
     runs-on: macos-latest          # arm64
     timeout-minutes: 45
@@ -622,9 +623,37 @@ jobs:
           EOF
 
   # --------------------------------------------------------------------------------- a tag: draft release, by hand
+  test-mac:
+    needs: [tools-mac, package]
+    if: ${{ !cancelled() && needs.tools-mac.result == 'success' && needs.package.result == 'success' }}
+    runs-on: macos-latest          # arm64
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-mac
+          path: pkg
+      - name: Unpack
+        run: |
+          tar -xzf pkg/*-mac.tar.gz -C pkg
+          ls -l pkg/CTW-Builder pkg/CTW-Builder/bin
+          test -f pkg/CTW-Builder/ctw.py
+          test -x "pkg/CTW-Builder/CTW Builder.command"
+      - name: Unit tests (skip what needs the ROM)
+        run: |
+          python3 -I -X utf8 --version
+          python3 -I -X utf8 -m unittest discover -s builder/tests
+      - name: The window's server
+        run: |
+          python3 -I -X utf8 pkg/CTW-Builder/app/server.py --selftest
+      - name: Builder self-check
+        run: |
+          python3 -I -X utf8 pkg/CTW-Builder/ctw.py selfcheck
+
   release:
-    needs: [package, test]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.package.result == 'success' && needs.test.result == 'success' }}
+    needs: [package, test, test-mac]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.package.result == 'success' && needs.test.result == 'success' && needs.test-mac.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
