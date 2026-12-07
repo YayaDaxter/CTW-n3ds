@@ -1,0 +1,260 @@
+# ctw.rsf - makerom ROM spec of the port's .cia (our own file, no game data). Used by builder/ctwbuild/cia.py
+# (manifest step 'cia', opt-in: tools/rebuild_all.py --group cia).  Based on the standard homebrew template of
+# makerom (Project_CTR); what differs is explained next to it.  $(NAME) values come from makerom -DNAME=VALUE:
+#   APP_ROMFS      the romfs folder (game/port3ds/romfs: ctw_prep.bin, splash.bin - private)
+#   APP_UNIQUE_ID  the title's unique id (homebrew style, 20 bits)
+# builder/ctwbuild/exheader.py checks the result (memory layout, 124 MB, 804 MHz + L2, svc mask, services, cores).
+
+BasicInfo:
+  Title                   : CTWport          # codeset name in the exheader (8 chars); no trademark
+  ProductCode             : CTR-P-CTWP
+  Logo                    : Nintendo         # 2026-12-06: the user wants the standard "Nintendo 3DS" launch
+                                             # screen (makerom built-in; private builds only - trademark,
+                                             # decide before any publication).  test34e had None: the HOME menu then refused to start it ("SD card was
+                                             # removed") - it reads the logo at launch.  cia.py overrides this with
+                                             # makerom -logo game/engine/build/logo_black.bin (ctw.py logo: this
+                                             # homebrew logo with black textures, 2-frame animations); Homebrew is
+                                             # the fallback when no logo file is given
+
+RomFs:
+  RootPath                : $(APP_ROMFS)
+
+TitleInfo:
+  Category                : Application
+  UniqueId                : $(APP_UNIQUE_ID)
+
+Option:
+  UseOnSD                 : true
+  FreeProductCode         : true
+  MediaFootPadding        : false
+  EnableCrypt             : false            # NoCrypto: Luma/FBI install it; exheader.py can read it
+  EnableCompress          : true
+
+AccessControlInfo:
+  CoreVersion             : 2
+  DescVersion             : 2
+  ReleaseKernelMajor      : "02"
+  ReleaseKernelMinor      : "33"
+
+  UseExtSaveData          : false
+
+  # SD access: dev builds read/write sdmc:/3ds/ctw/ (ROM, saves, music, logs); a product build (romfs:/product.txt)
+  # only sdmc:/3ds/ctw_logs (test build) and sdmc:/3ds/ctw_save (the player's explicit save export / import)
+  FileSystemAccess:
+   - DirectSdmc
+   - DirectSdmcWrite
+
+  MemoryType              : Application
+  SystemMode              : 64MB             # Old 3DS value (not used: the port is New 3DS only)
+  IdealProcessor          : 0
+  AffinityMask            : 1
+  Priority                : 16
+  MaxCpu                  : 0x9E             # render.c APT_SetAppCpuTimeLimit(80) for core 1
+  HandleTableSize         : 0x200
+  DisableDebug            : false
+  EnableForceDebug        : false
+  CanWriteSharedPage      : true
+  CanUsePrivilegedPriority: false
+  CanUseNonAlphabetAndNumber: true
+  PermitMainFunctionArgument: true
+  CanShareDeviceMemory    : true
+  RunnableOnSleep         : false
+  SpecialMemoryArrange    : true
+
+  # New 3DS: the same memory as the .3dsx gets (heap ~54 MB + linear 32 MB + the 39 MB code set incl. DS RAM),
+  # the fast clock and the L2 cache, the third and fourth core (render core 2, geometry/audio core 3)
+  SystemModeExt           : 124MB
+  CpuSpeed                : 804MHz
+  EnableL2Cache           : true
+  CanAccessCore2          : true
+
+  IORegisterMapping:
+   - 1ff00000-1ff7ffff                       # DSP memory
+  MemoryMapping:
+   - 1f000000-1f5fffff:r                     # VRAM
+
+  # Every official SVC (as the homebrew template); Backdoor 0x7B = rt_3ds.c's icache fallback.  NOT listed (console
+  # test34b/c: with them the HOME menu failed to launch the title, ErrDisp in "menu", PM error 0xD9605C05): Luma3DS'
+  # own SVCs 0x80 (CustomBackdoor, rt_3ds.c's icache path) and 0x94 (emulator build only) - the kernel's per-process
+  # SVC mask has 128 bits (0x00..0x7F); Luma serves its custom SVCs without that mask, as for a .3dsx (hbldr cannot
+  # grant them either), and Azahar checks no mask.
+  SystemCallAccess:
+    ControlMemory: 1
+    QueryMemory: 2
+    ExitProcess: 3
+    GetProcessAffinityMask: 4
+    SetProcessAffinityMask: 5
+    GetProcessIdealProcessor: 6
+    SetProcessIdealProcessor: 7
+    CreateThread: 8
+    ExitThread: 9
+    SleepThread: 10
+    GetThreadPriority: 11
+    SetThreadPriority: 12
+    GetThreadAffinityMask: 13
+    SetThreadAffinityMask: 14
+    GetThreadIdealProcessor: 15
+    SetThreadIdealProcessor: 16
+    GetCurrentProcessorNumber: 17
+    Run: 18
+    CreateMutex: 19
+    ReleaseMutex: 20
+    CreateSemaphore: 21
+    ReleaseSemaphore: 22
+    CreateEvent: 23
+    SignalEvent: 24
+    ClearEvent: 25
+    CreateTimer: 26
+    SetTimer: 27
+    CancelTimer: 28
+    ClearTimer: 29
+    CreateMemoryBlock: 30
+    MapMemoryBlock: 31
+    UnmapMemoryBlock: 32
+    CreateAddressArbiter: 33
+    ArbitrateAddress: 34
+    CloseHandle: 35
+    WaitSynchronization1: 36
+    WaitSynchronizationN: 37
+    SignalAndWait: 38
+    DuplicateHandle: 39
+    GetSystemTick: 40
+    GetHandleInfo: 41
+    GetSystemInfo: 42
+    GetProcessInfo: 43
+    GetThreadInfo: 44
+    ConnectToPort: 45
+    SendSyncRequest1: 46
+    SendSyncRequest2: 47
+    SendSyncRequest3: 48
+    SendSyncRequest4: 49
+    SendSyncRequest: 50
+    OpenProcess: 51
+    OpenThread: 52
+    GetProcessId: 53
+    GetProcessIdOfThread: 54
+    GetThreadId: 55
+    GetResourceLimit: 56
+    GetResourceLimitLimitValues: 57
+    GetResourceLimitCurrentValues: 58
+    GetThreadContext: 59
+    Break: 60
+    OutputDebugString: 61
+    ControlPerformanceCounter: 62
+    CreatePort: 71
+    CreateSessionToPort: 72
+    CreateSession: 73
+    AcceptSession: 74
+    ReplyAndReceive1: 75
+    ReplyAndReceive2: 76
+    ReplyAndReceive3: 77
+    ReplyAndReceive4: 78
+    ReplyAndReceive: 79
+    BindInterrupt: 80
+    UnbindInterrupt: 81
+    InvalidateProcessDataCache: 82
+    StoreProcessDataCache: 83
+    FlushProcessDataCache: 84
+    StartInterProcessDma: 85
+    StopDma: 86
+    GetDmaState: 87
+    RestartDma: 88
+    DebugActiveProcess: 96
+    BreakDebugProcess: 97
+    TerminateDebugProcess: 98
+    GetProcessDebugEvent: 99
+    ContinueDebugEvent: 100
+    GetProcessList: 101
+    GetThreadList: 102
+    GetDebugThreadContext: 103
+    SetDebugThreadContext: 104
+    QueryDebugProcessMemory: 105
+    ReadProcessMemory: 106
+    WriteProcessMemory: 107
+    SetHardwareBreakPoint: 108
+    GetDebugThreadParam: 109
+    ControlProcessMemory: 112
+    MapProcessMemory: 113
+    UnmapProcessMemory: 114
+    CreateCodeSet: 115
+    CreateProcess: 117
+    TerminateProcess: 118
+    SetProcessResourceLimits: 119
+    CreateResourceLimit: 120
+    SetResourceLimitValues: 121
+    AddCodeSegment: 122
+    Backdoor: 123
+    KernelSetState: 124
+    QueryProcessMemory: 125
+
+  # At most 34.  Used: APT:U (aptMainLoop, APT_SetAppCpuTimeLimit), gsp::Gpu, hid:USER + ir:rst (libctru hidInit:
+  # ZL/ZR and the C-stick on New 3DS), fs:USER, dsp::DSP + cfg:u (ndspInit), ptm:u, ptm:sysm (osSetSpeedupEnable);
+  # the rest is the template's harmless set.
+  ServiceAccessControl:
+   - APT:U
+   - gsp::Gpu
+   - gsp::Lcd
+   - hid:USER
+   - ir:rst
+   - ir:u
+   - ir:USER
+   - fs:USER
+   - dsp::DSP
+   - cfg:u
+   - cfg:nor
+   - ptm:u
+   - ptm:sysm
+   - ndm:u
+   - y2r:u
+   - csnd:SND
+   - mic:u
+   - ac:u
+   - soc:U
+   - ssl:C
+   - http:C
+   - frd:u
+   - boss:U
+   - cecd:u
+   - news:s
+   - cam:u
+
+SystemControlInfo:
+  SaveDataSize            : 4MB              # the title's own save archive (2026-12-05): ctw.sav 512 KB +
+                                             # ctw_backup.sav + ctw_backup_old.sav + settings.txt; exheader.py
+                                             # SAVE_SIZE checks it.  The dev .3dsx keeps sdmc:/3ds/ctw (no product.txt)
+  RemasterVersion         : 0
+  StackSize               : 0x4000           # only crt0/__libctru_init: libctru moves the main thread onto a heap
+                                             # stack of __stacksize__ bytes (critique, objdump of initSystem)
+
+  # The standard modules of the homebrew template (all loaded at boot anyway)
+  Dependency:
+    ac: 0x0004013000002402
+    am: 0x0004013000001502
+    boss: 0x0004013000003402
+    camera: 0x0004013000001602
+    cecd: 0x0004013000002602
+    cfg: 0x0004013000001702
+    codec: 0x0004013000001802
+    csnd: 0x0004013000002702
+    dlp: 0x0004013000002802
+    dsp: 0x0004013000001a02
+    friends: 0x0004013000003202
+    gpio: 0x0004013000001b02
+    gsp: 0x0004013000001c02
+    hid: 0x0004013000001d02
+    http: 0x0004013000002902
+    i2c: 0x0004013000001e02
+    ir: 0x0004013000003302
+    mcu: 0x0004013000001f02
+    mic: 0x0004013000002002
+    ndm: 0x0004013000002b02
+    news: 0x0004013000003502
+    nim: 0x0004013000002c02
+    nwm: 0x0004013000002d02
+    pdn: 0x0004013000002102
+    ps: 0x0004013000003102
+    ptm: 0x0004013000002202
+    ro: 0x0004013000003702
+    socket: 0x0004013000002e02
+    spi: 0x0004013000002302
+    ssl: 0x0004013000002f02

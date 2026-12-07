@@ -1,0 +1,82 @@
+; Vertex shader for recorded DS geometry.  Input is DS clip space (x,y,z,w) with z in [-w,w].
+.fvec params            ; x = horizontal scale (4:3 box on the wide screen), y = signed eye offset, z = convergence w,
+                        ; w unused (until test32: 1 / the depth below which the pop-out limit faded)
+.fvec stereo            ; limits of the stereo shift, as fractions of w: x = lowest (in front of the screen), y = highest;
+                        ; z, w: depth z' = z * stereo.z + w * stereo.w
+.fvec view              ; DS viewport inside the DS screen: x' = x * view.x + w * view.z, y' = y * view.y + w * view.w
+.fvec fog               ; DS fog (render.c fog_frame): texcoord1 = (w * fog.x + fog.y, fog.z)
+.fvec knee              ; the fade of the pop-out limit near the camera: x = slope, y = the depth where it starts
+.constf c0(0.5, 1.0, 0.0, 0.0)
+.out outPos position
+.out outUV texcoord0
+.out outColor color
+.out outFog texcoord1
+.alias pos v0
+.alias col v1
+.alias uv v2
+
+.proc main
+    ; PICA depth range is [-w, 0]: z' = (z - w) / 2.  Since test28 gxc delivers z' itself (stereo.z = 1, .w = 0):
+    ; formed here from z and w in 24-bit floats it lost most of the depth precision (up to 0.4 units of w at the
+    ; street's depths, see gx_set_pica_depth in gxc.h); the quads and the switch nofinedepth.txt still send DS z
+    ; (stereo.z = 0.5, .w = -0.5, the same arithmetic as before)
+    mul r0.x, stereo.z, pos.z
+    mul r0.y, stereo.w, pos.w
+    add r0.z, r0.x, r0.y
+    ; parallel stereo: shift x by eye * (w - convergence), so w == convergence stays on the screen plane.
+    ; (w - convergence) is kept between stereo.x * w and stereo.y * w: after the divide by w that bounds the
+    ; shift on the screen, however close to the camera a vertex is (wires and roofs right under the camera
+    ; were shifted by a large part of the screen: console test15)
+    ; (the DS viewport first: the cutscenes draw into a 256x128 window between two black bars)
+    mul r1.x, view.x, pos.x
+    mul r3.x, view.z, pos.w
+    add r1.x, r1.x, r3.x
+    mul r1.x, params.x, r1.x
+    ; the pop-out limit fades for vertices near the camera (test29: wires and poles right at the camera stay near
+    ; the screen surface).  Since test33 every part of the rule is a straight line in w (the shift of a vertex is
+    ; d(w), and d is affine between a few knots): the GPU interpolates the shift linearly across a triangle, and
+    ; gxc cuts the triangles at the knots (gx_set_stereo_cut, render.c stereo_knots), so every point of a big wall
+    ; gets exactly the shift of its own depth - like the window decals and glow quads in front of it, which came
+    ; off the walls by up to 35 pixels per eye (console report after test32: the lock camera at a wall).
+    ; With wp = max(w, 0) (at or behind the eye: no shift, a straight line too):
+    ;   lowest = max(stereo.x * wp, min(knee.x * (wp - knee.y), 0))   0 up to knee.y, then a straight line down to
+    ;            the full limit stereo.x * w at 2 * knee.y (test29: a curve, stereo.x * w * min(1, w * params.w))
+    ;   d = min(max(w - params.z, lowest), stereo.y * wp)
+    max r6.x, c0.z, pos.w
+    add r2.x, -params.z, pos.w
+    mul r4.x, stereo.x, r6.x
+    add r5.x, -knee.y, r6.x
+    mul r5.x, knee.x, r5.x
+    min r5.x, c0.z, r5.x
+    max r4.x, r4.x, r5.x
+    max r2.x, r2.x, r4.x
+    mul r4.x, stereo.y, r6.x
+    min r2.x, r2.x, r4.x
+    mul r2.x, params.y, r2.x
+    add r1.x, r1.x, r2.x
+    mul r3.y, view.y, pos.y
+    mul r3.z, view.w, pos.w
+    add r3.y, r3.y, r3.z
+    ; the top LCD target is rotated by 90 degrees
+    mov outPos.x, r3.y
+    mov outPos.y, -r1.x
+    mov outPos.z, r0.z
+    mov outPos.w, pos.w
+    ; Texture coordinates pass through unchanged: textures are stored with their rows from the bottom
+    ; (gx_swizzle_pica, upload_plane) and t = 0 then samples the top row of the picture.  (The first version
+    ; computed 1 - t here: everything was upside down, seen on the console in test7.)
+    ; Every component of every output register MUST be written: the real PICA200 hangs on a draw whose shader
+    ; leaves part of an output register unwritten, emulators do not (console test4-test6).
+    mov outUV, uv
+    mov outColor, col
+    ; DS fog: the DS takes the fog density per pixel from its w-buffer, a table of 32 entries over w (render.c
+    ; fog_frame).  w is linear across a triangle in space, and texture coordinates are interpolated with the
+    ; perspective, so a coordinate linear in w gives the exact w of every pixel: the table is a 64x8 texture on
+    ; unit 1, looked up at (w * fog.x + fog.y).  (The PICA's own fog table is indexed by the depth buffer value,
+    ; which here is hyperbolic in w: the DS fog range w 2..64 fell into its first 6 of 128 entries.)
+    mov r6, fog.zzzz
+    mul r7.x, fog.x, pos.w
+    add r6.x, fog.y, r7.x
+    mov outFog, r6
+    end
+.end

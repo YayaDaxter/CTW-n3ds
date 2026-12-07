@@ -1,0 +1,7 @@
+%include <sync-dmb.specs>
+
+*link:
++ -T ds_emu.ld%s -d --emit-relocs --use-blx --gc-sections
+
+*startfile:
+3dsx_crt0%O%s crti%O%s crtbegin%O%s

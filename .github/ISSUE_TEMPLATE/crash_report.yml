@@ -1,0 +1,128 @@
+name: Crash report
+description: The game froze, closed, showed the port's stop screen or a Luma3DS / system error screen
+title: "[Crash] "
+labels: ["crash"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please read this first:
+
+        - **Never attach or link** a ROM, a disc image, a `.cia` / `.3dsx`, `dspfirm.cdc`, `boot9.bin` or `movable.sed`.
+        - Only the Europe ROM (`YGXP`, revision 0) on a New Nintendo 3DS family console is supported.
+        - The most useful things are, in this order: `trace.txt` and `log.txt` of a **test build** from `sdmc:/3ds/ctw_logs/` (copy them **before** starting the game two more times), and a photo of both screens at the moment of the stop.
+        - The port's own stop screen prints the last trace lines - a readable photo of it is worth a lot even without logs.
+  - type: dropdown
+    id: rom_verified
+    attributes:
+      label: ROM SHA-1 verified
+      description: Did the builder accept your ROM (`ctw.py rom FILE` prints "ROM ok"), i.e. Europe YGXP revision 0 with SHA-1 17f1d2cea0646efddf93ef3fbe470122347ab0b1 in decrypted form?
+      options:
+        - "Yes"
+        - "No"
+    validations:
+      required: true
+  - type: dropdown
+    id: console
+    attributes:
+      label: Console model
+      options:
+        - New Nintendo 3DS
+        - New Nintendo 3DS XL / LL
+        - New Nintendo 2DS XL / LL
+        - Other (not supported - say which below)
+    validations:
+      required: true
+  - type: input
+    id: luma
+    attributes:
+      label: Luma3DS version
+      description: Shown at the top of the Luma3DS configuration / Rosalina menu. Add the system version if you know it.
+      placeholder: "e.g. Luma3DS v13.x, system 11.17"
+    validations:
+      required: true
+  - type: dropdown
+    id: builder_os
+    attributes:
+      label: Builder OS
+      description: The computer the `.cia` was built on.
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: build_tag
+    attributes:
+      label: Build tag
+      description: The tag in the `.cia` file name (CTW-port-TAG-...), or the first line of log.txt.
+      placeholder: "e.g. CTW-port-1.0-psp-st6-test.cia"
+    validations:
+      required: true
+  - type: dropdown
+    id: log_attached
+    attributes:
+      label: Test build log attached
+      description: log.txt and trace.txt from sdmc:/3ds/ctw_logs/ (and the *_prev.txt files if the game was started again). Drag the files into a text field below.
+      options:
+        - "Yes"
+        - "No - I used a normal (non-test) build"
+        - "No - other reason (explain below)"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of stop
+      options:
+        - The port's own stop screen (text with a reason)
+        - Luma3DS exception screen ("An exception occurred")
+        - System error screen ("An error has occurred")
+        - Freeze - picture stands still, sound stopped or loops
+        - Freeze - picture stands still, sound keeps playing
+        - Black screens at start
+        - HOME Menu error when launching the title
+        - Returned to the HOME Menu without a message
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - FBI
+        - custom-install
+        - Other (say which below)
+    validations:
+      required: true
+  - type: textarea
+    id: screen_text
+    attributes:
+      label: Text on the screen
+      description: Type or photograph what the stop / error screen says (reason, addresses, result codes). If the start screen showed save-data result codes, give them here (also in sdmc:/3ds/ctw_data/why.txt).
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you were doing in the last minute before the stop, where in the game, and whether it happens again at the same place. Did ZL+ZR still open the port menu?
+      placeholder: |
+        1. Mission / place:
+        2. What I did:
+        3. How long the game had been running:
+        Happens: always / sometimes / once
+    validations:
+      required: true
+  - type: textarea
+    id: build_contents
+    attributes:
+      label: What is in the build
+      description: PSP image used? Which extra stations? dspfirm.cdc packed? Starter save?
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: I attached no game files, firmware files or console keys, and my logs contain nothing I do not want to publish.
+          required: true

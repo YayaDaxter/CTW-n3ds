@@ -1,0 +1,111 @@
+name: Bug report
+description: Something looks, sounds or behaves wrong while the game keeps running
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. Please read this first:
+
+        - **Never attach or link** a ROM, a disc image, a `.cia` / `.3dsx`, `dspfirm.cdc`, `boot9.bin` or `movable.sed`. Reports that contain or ask for game files are closed.
+        - Only the Europe ROM (`YGXP`, revision 0) on a New Nintendo 3DS family console is supported.
+        - A **test build** (builder option `--test`) writes the logs we need to `sdmc:/3ds/ctw_logs/`. Copy them before starting the game two more times.
+        - If the game froze or stopped with an error screen, use the **Crash report** template instead.
+  - type: dropdown
+    id: rom_verified
+    attributes:
+      label: ROM SHA-1 verified
+      description: Did the builder accept your ROM (`ctw.py rom FILE` prints "ROM ok"), i.e. Europe YGXP revision 0 with SHA-1 17f1d2cea0646efddf93ef3fbe470122347ab0b1 in decrypted form?
+      options:
+        - "Yes"
+        - "No"
+    validations:
+      required: true
+  - type: dropdown
+    id: console
+    attributes:
+      label: Console model
+      options:
+        - New Nintendo 3DS
+        - New Nintendo 3DS XL / LL
+        - New Nintendo 2DS XL / LL
+        - Other (not supported - say which below)
+    validations:
+      required: true
+  - type: input
+    id: luma
+    attributes:
+      label: Luma3DS version
+      description: Shown at the top of the Luma3DS configuration / Rosalina menu. Add the system version if you know it.
+      placeholder: "e.g. Luma3DS v13.x, system 11.17"
+    validations:
+      required: true
+  - type: dropdown
+    id: builder_os
+    attributes:
+      label: Builder OS
+      description: The computer the `.cia` was built on.
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: build_tag
+    attributes:
+      label: Build tag
+      description: The tag in the `.cia` file name (CTW-port-TAG-...), or the first line of log.txt.
+      placeholder: "e.g. CTW-port-1.0-psp-st6-test.cia"
+    validations:
+      required: true
+  - type: dropdown
+    id: log_attached
+    attributes:
+      label: Test build log attached
+      description: log.txt and trace.txt from sdmc:/3ds/ctw_logs/ (and log_prev.txt / trace_prev.txt if the game was started again). Drag the files into the description field below.
+      options:
+        - "Yes"
+        - "No - I used a normal (non-test) build"
+        - "No - other reason (explain below)"
+    validations:
+      required: true
+  - type: input
+    id: bug_mark
+    attributes:
+      label: Bug mark number
+      description: If you used "Mark a bug" (port menu, page TEST), the number it showed ("Marked - #N").
+      placeholder: "e.g. 2"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect
+      description: A photo of the screens helps. Say which port menu settings matter (3D slider position, wide screen on/off, camera mode...).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Where in the game (mission name, place on the map, vehicle), what you did, how often it happens.
+      placeholder: |
+        1. Mission / place:
+        2. What I did:
+        3. What I saw:
+        Happens: always / sometimes / once
+    validations:
+      required: true
+  - type: textarea
+    id: build_contents
+    attributes:
+      label: What is in the build
+      description: PSP image used? Which extra stations? dspfirm.cdc packed? Starter save?
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: I attached no game files, firmware files or console keys, and my logs contain nothing I do not want to publish.
+          required: true

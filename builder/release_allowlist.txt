@@ -1,0 +1,71 @@
+# release_allowlist.txt - what tools/export_public.py copies into the public export.  Only files we wrote.
+# One glob per line, relative to the project folder ("*" stays inside one folder, "**" crosses folders).
+#   SRC -> DST   export under another path (DST ending in "/" = into that folder)
+#   !GLOB        also allows the files past the binary / extension ban (.bin, pictures ...); the script's own deny
+#                list (the ROM, everything made from it, saves, builds, private notes) cannot be overridden
+# A line that matches no file is an error.  Nothing is published by this file: the export is a local folder that
+# the user reads (MANIFEST.txt) before anything leaves the computer (the release checklist in the private docs).
+
+# --- the port (3DS application)
+game/port3ds/Makefile
+game/port3ds/build.sh
+game/port3ds/ds.ld
+game/port3ds/ds.specs
+game/port3ds/ds_emu.ld
+game/port3ds/ds_emu.specs
+game/port3ds/source/*.c
+game/port3ds/source/*.h               # the generated gitinfo.h / *_shbin.h are skipped by the script (it says so)
+game/port3ds/source/*.s
+game/port3ds/source/*.pica
+
+# --- the runtime shared by the port and the PC test harness
+game/engine/runtime/*.c
+game/engine/runtime/*.h
+game/engine/runtime/*.S
+game/engine/runtime/*.ld
+game/engine/runtime/rt_hle.def
+
+# --- image / scan / check tools
+# NOT the interpreted-function lists game/engine/iosites*.json: their keys are the game's full function signatures
+# (text of the ROM's symbol map; check (d) finds them).  They stay private like symbols.csv; mkimg.py cannot run
+# without that map anyway, the public path is the recipe (builder/data/prep_recipe.json).
+game/engine/tools/*.py
+game/engine/tools/*.c
+
+# --- the builder
+builder/README.md
+builder/ctw.py
+builder/freeze.py
+builder/manifest.json
+builder/CTW Builder.command
+builder/CTW Builder.bat                # Windows launcher (tests/test_portable.py reads it)
+builder/ctw-builder.sh                 # Linux launcher (idem)
+builder/ctwbuild/*.py
+builder/app/page.html
+builder/app/server.py
+builder/macapp/*.swift
+builder/macapp/Info.plist
+builder/profiles/default.json
+builder/tests/*.py
+builder/data/prep_recipe.json
+builder/data/ctw.rsf
+!builder/data/icons/icon*.bin         # our own station badges (tools/audio/make_station_icons.py), 3080 bytes each
+!builder/data/romhot_seed.bin         # block heat map only, no game bytes
+builder/release_allowlist.txt
+
+# --- other tools
+tools/rebuild_all.py
+tools/export_public.py
+tools/audio/*.py
+tools/audio/dspenc.c
+tools/save/ctwsave.py
+tools/save/test_ctwsave.py
+tools/save/README.md
+tools/hdcars/make_pack.py             # manifest.json runs it (step hdcars)
+tools/hdcars/gxcheck_pack.c
+tools/emu/emurun.sh
+tools/emu/README.md
+tools/emu/keys_*.txt                  # the key scripts README.md names
+
+# --- documents: the public pages come from public/ (--docs).  The working notes docs/BUILDER.md, BUILDER_RU.md,
+# PIPELINE.md and RADIO.md are NOT exported: they name the developer's own files, builds and test rounds.

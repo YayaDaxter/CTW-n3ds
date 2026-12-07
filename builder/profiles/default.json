@@ -1,0 +1,104 @@
+{
+  "format": "ctw-build-profile",
+  "version": 1,
+  "name": "default",
+  "note": "The approved defaults, in one place. Kept in step with the code by builder/tests/test_profile.py: psp_audio.py (MAP, NOT_LOOPED, EXTRA, rates) and rt_3ds.c (port_set defaults).",
+
+  "rom": {
+    "game_code": "YGXP",
+    "revision": 0,
+    "sha1": "17f1d2cea0646efddf93ef3fbe470122347ab0b1",
+    "size": 134217728,
+    "accept": ["nds", "zip", "trimmed"]
+  },
+
+  "settings": {
+    "note": "runtime defaults (port.h PortSettings port_set, rt_3ds.c); the port menu (ZL+ZR) changes them and keeps them in sdmc:/3ds/ctw/settings.txt; switch files (nowide.txt ...) win",
+    "st_max": 1.5,
+    "st_pop": 0.032,
+    "wide": true,
+    "cstick_cam": false,
+    "xradio": true
+  },
+
+  "audio": {
+    "tool": "tools/audio/psp_audio.py",
+    "encoder": "tools/audio/dspenc (clang -O2 from tools/audio/dspenc.c)",
+    "psp_iso": {
+      "title": "Grand Theft Auto - Chinatown Wars (USA), ULUS10490",
+      "wad_dir": "PSP_GAME/USRDIR/WAD",
+      "note": "mounted read-only (hdiutil attach -readonly -nobrowse) on the Mac for psp_audio.py; the builder (ctwbuild/iso.py, audio.py) reads the .iso / .cso itself. The RU fan translation has identical .AT3 files",
+      "disc_ids": ["ULUS10490"],
+      "note_sizes": "byte sizes of the .AT3 files the builder takes (USA disc, PARAM.SFO DISC_ID ULUS10490): an image is accepted when every one of them is there with this size, whatever its disc id; ctwbuild/audio.py iso_problem",
+      "at3_sizes": {
+        "RADIO1": 14064740, "CITY_LONGLOOP8BIT": 642236, "RADIO2": 10154276,
+        "CITY_LONGLOOP8BIT_WITHRAIN": 642236, "WATER_LONGLOOP8BIT": 683156, "DRAGON_LOOP": 462188,
+        "SINKING_CAR": 131852, "MISSIONCOMPLETE_16K": 88700, "WASTED": 80448,
+        "BUSTED": 67056, "RADIO3": 9261476, "RADIO4": 17162756,
+        "RADIO5": 15278204, "AIRPORT_DRY": 559652, "AIRPORT_WET": 559652,
+        "LEEROCK_TUNE_4096": 460700, "CHAN_TUNE_4096": 616940, "HESTON_TUNE_4096": 467396,
+        "HSIN_TUNE_4096": 616940, "KENNY_TUNE_4096": 514268, "MEL_TUNE": 808148,
+        "RUDY_TUNE_4096": 487484, "ZHOU_TUNE_4096": 440612, "ANVIL": 17567492,
+        "CHINESE": 12566324, "DFA": 14711276, "KHALIL": 15307220,
+        "TORTOISE": 16558628, "TOTH": 15377156
+      }
+    },
+    "rate": 32000,
+    "extra_dir_rate": 22050,
+    "note_rates": "a00..a35 at 32000 Hz (stereo or mono like the source), the mod stations a36..a42 at 22050 Hz mono; music.c takes the rate from each file header",
+    "psp_map": {
+      "note": "DS ambience stream (cWavStream enum) -> PSP .AT3 file name; 8 = SILENCE and 14-18, 29 stay DS (psp_audio.py MAP)",
+      "0": "RADIO1", "1": "CITY_LONGLOOP8BIT", "2": "RADIO2", "3": "CITY_LONGLOOP8BIT_WITHRAIN",
+      "4": "WATER_LONGLOOP8BIT", "5": "DRAGON_LOOP", "6": "SINKING_CAR", "7": "MISSIONCOMPLETE_16K",
+      "9": "WASTED", "10": "BUSTED", "11": "RADIO3", "12": "RADIO4", "13": "RADIO5",
+      "19": "AIRPORT_DRY", "20": "AIRPORT_WET", "21": "LEEROCK_TUNE_4096", "22": "CHAN_TUNE_4096",
+      "23": "HESTON_TUNE_4096", "24": "HSIN_TUNE_4096", "25": "KENNY_TUNE_4096", "26": "MEL_TUNE",
+      "27": "RUDY_TUNE_4096", "28": "ZHOU_TUNE_4096"
+    },
+    "not_looped": [7, 9, 10],
+
+    "extra_stations": {
+      "note": "car radio stations after the game's five (music.c / radiox.h: every a30..a49.ctwa on the SD card). Names = the stations as identified by their sample tracks; a stations.txt written by the --extra-prefix run below still says 'GTA4 RADIO1' etc.",
+      "first": 30,
+      "last": 49,
+      "stations": [
+        {"slot": 30, "source": "psp", "file": "ANVIL",    "name": "ANVIL",          "genre": "metal",                "sample": "Anvil - Winged Assassins"},
+        {"slot": 31, "source": "psp", "file": "CHINESE",  "name": "CHINESE",        "genre": "Chinese classical",    "sample": "Ren Tongxiang"},
+        {"slot": 32, "source": "psp", "file": "DFA",      "name": "DFA",            "genre": "electronic",           "sample": "Skatebard - Pagans"},
+        {"slot": 33, "source": "psp", "file": "KHALIL",   "name": "KHALIL",         "genre": "Arabic hip-hop",       "sample": "Dizzy DROS - Msa7ha Fiya"},
+        {"slot": 34, "source": "psp", "file": "TORTOISE", "name": "TORTOISE",       "genre": "post-rock",            "sample": "Tortoise - High Class Slim..."},
+        {"slot": 35, "source": "psp", "file": "TOTH",     "name": "TOTH",           "genre": "",                     "sample": "La MUSA - Long Strong"},
+        {"slot": 36, "source": "mod", "file": "RADIO1",   "name": "MASSIVE B",      "genre": "dancehall (GTA IV)",   "sample": "Burro Banton - Badder Den Dem"},
+        {"slot": 37, "source": "mod", "file": "RADIO2",   "name": "EBM",            "genre": "electro/EBM (Electro-Choc, EFLC)", "sample": "Nitzer Ebb - Let Your Body Learn", "name_source": "mod readme lists 'GTA IV Electrochoc Radio Station'; EBM = the name in the shipped stations.txt and on the icon"},
+        {"slot": 38, "source": "mod", "file": "RADIO3",   "name": "VLADIVOSTOK FM", "genre": "Russian (GTA IV)",     "sample": "Oleg Kvasha - Zelenoglazoe taksi"},
+        {"slot": 39, "source": "mod", "file": "RADIO4",   "name": "IF99",           "genre": "funk (GTA IV)",        "sample": "Fela Kuti - Zombie"},
+        {"slot": 40, "source": "mod", "file": "RADIO5",   "name": "THE JOURNEY",    "genre": "ambient (GTA IV)",     "sample": "Global Communication - 5:23"},
+        {"slot": 41, "source": "mod", "file": "DFA",      "name": "THE CLASSICS",   "genre": "classic hip-hop (GTA IV)", "sample": "Stetsasonic - Go Stetsa I"},
+        {"slot": 42, "source": "mod", "file": "TOTH",     "name": "JNR",            "genre": "jazz (GTA IV)",        "sample": "Count Basie - April In Paris", "name_source": "mod readme: 'Jazz Nation Radio 108.5'"}
+      ],
+      "mod_order": ["RADIO1", "RADIO2", "RADIO3", "RADIO4", "RADIO5", "ANVIL", "CHINESE", "DFA", "KHALIL", "TORTOISE", "TOTH"],
+      "mod_skip": ["ANVIL", "CHINESE", "KHALIL", "TORTOISE"],
+      "mod_skip_why": "the four skipped mod files are other GTA IV stations (3.5 / 2.4 / 2.9 / 5.4 hours; the mod only reuses the PSP file names ANVIL, CHINESE, KHALIL, TORTOISE): left out of the default set for their size, offered by the builder as optional_stations below (docs/RADIO.md)",
+      "optional_stations": [
+        {"slot": 43, "source": "mod", "file": "ANVIL",    "name": "MOD ANVIL",    "genre": "GTA IV station, 3 h 29 min (not identified)"},
+        {"slot": 44, "source": "mod", "file": "CHINESE",  "name": "MOD CHINESE",  "genre": "GTA IV station, 2 h 23 min (not identified)"},
+        {"slot": 45, "source": "mod", "file": "KHALIL",   "name": "MOD KHALIL",   "genre": "GTA IV station, 2 h 55 min (not identified)"},
+        {"slot": 46, "source": "mod", "file": "TORTOISE", "name": "MOD TORTOISE", "genre": "GTA IV station, 5 h 27 min (not identified)"}
+      ],
+      "note_optional": "builder only (ctwbuild/audio.py catalog): off unless chosen; fixed slots 43..46, icons builder/data/icons/icon43..46.bin; the port's car rule for a station no group names (carradio.h) puts them into the type groups and the no-group rule",
+      "current_prefix": "GTA4 "
+    },
+
+    "note_mod": "the stations with source 'mod' are converted from a folder of .at3 files the user gives (--mod FOLDER): a file is taken by its NAME (the 'file' of the station, e.g. RADIO1.at3), whatever it holds. No such folder is part of this project; which copy the developer's own set was made from is recorded outside the published files (profiles/mod.local.json, kept on the developer's computer only)",
+
+    "runs": {
+      "note": "the exact commands that made build-out/audio_psp and build-out/audio_all (a re-run gives SHA-256-identical files, 23/23 and 37/37). {WAD} = the mounted ISO's PSP_GAME/USRDIR/WAD",
+      "audio_psp": ["{WAD}", "{OUT}/audio_psp", "--jobs", "4"],
+      "audio_all": ["{WAD}", "{OUT}/audio_all", "--only-extra", "--base-dir", "{OUT}/audio_psp",
+                    "--extra-dir", "{MOD}",
+                    "--extra-order", "RADIO1,RADIO2,RADIO3,RADIO4,RADIO5,ANVIL,CHINESE,DFA,KHALIL,TORTOISE,TOTH",
+                    "--extra-skip", "ANVIL,CHINESE,KHALIL,TORTOISE",
+                    "--extra-prefix", "GTA4 ", "--extra-rate", "22050", "--jobs", "4"]
+    }
+  }
+}

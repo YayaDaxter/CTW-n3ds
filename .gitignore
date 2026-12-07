@@ -1,0 +1,94 @@
+# Nothing that is, contains or is made from the game may ever be committed.
+# The builder's inputs and outputs, saves, audio and console keys stay on your own computer.
+
+# --- the game and other dumps
+*.nds
+*.zip
+*.iso
+*.cso
+*.sav
+*.snap
+*.mln
+game/rom/
+
+# --- everything built from them
+*.cia
+*.3dsx
+*.elf
+*.smdh
+*.bnr
+*.cgfx
+*.cwav
+*.bcwav
+*.shbin
+*.ctwa
+*.at3
+*.AT3
+*.pak
+*.wad
+*.WAD
+*.TOC
+*.bin
+ctw_prep.bin
+splash.bin
+symbols.csv
+syms.txt
+gtads-map.bin
+builder/data/rom_delta.bin
+builder/data/*.local.json
+builder/profiles/*.local.json
+*.local.json
+
+# ... except this project's own small data files (no game bytes): station badges and the seed heat map
+!builder/data/icons/*.bin
+!builder/data/romhot_seed.bin
+
+# --- build outputs
+build-out/
+build/
+build_emu/
+game/**/build/
+game/port3ds/romfs/
+game/port3ds/source/gitinfo.h
+game/port3ds/source/*_shbin.h
+*.o
+*.d
+*.map
+work/
+BUILDINFO-*.json
+
+# --- firmware and console keys (yours, private)
+dspfirm.cdc
+boot9.bin
+movable.sed
+keys/
+
+# --- logs, captures, converted audio, third-party downloads
+logs/
+log.txt
+trace.txt
+log_prev.txt
+trace_prev.txt
+*.ppm
+*.raw
+mods/
+audio_repro/
+/emu/
+tools/azahar/
+tools/ffmpeg/
+tools/ctr/makerom
+tools/ctr/bannertool
+tools/ctr/*.exe
+tools/audio/dspenc
+tools/audio/dspenc.exe
+builder/bin/
+tools/custom-install/
+
+# --- local environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+.private/

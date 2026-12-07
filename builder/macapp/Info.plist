@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template of CTW Builder.app/Contents/Info.plist (ctwbuild/macapp.py fills @TAG@ and @BUILD@).
+     CFBundleDevelopmentRegion ru + ru.lproj: the system's own menu items and dialogs come in Russian. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>CTW Builder</string>
+	<key>CFBundleDisplayName</key>
+	<string>CTW Builder</string>
+	<key>CFBundleExecutable</key>
+	<string>CTW Builder</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.ctw.builder</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@TAG@</string>
+	<key>CFBundleVersion</key>
+	<string>@BUILD@</string>
+	<key>CTWBuilderTag</key>
+	<string>@TAG@</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ru</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ru</string>
+	</array>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSArchitecturePriority</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Только для личного использования. Не выкладывать и не передавать.</string>
+</dict>
+</plist>
