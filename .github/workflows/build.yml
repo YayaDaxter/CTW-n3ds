@@ -44,7 +44,7 @@ env:
   # bannertool 1.2.0: builder/ctwbuild/banner.py checks the SHA-256 of the banner template this version writes
   BANNERTOOL_VERSION: "1.2.0"
   BANNERTOOL_URL: "https://github.com/diasurgical/bannertool/archive/refs/tags/1.2.0.tar.gz"
-  BANNERTOOL_SHA256: "TODO-sha256-of-bannertool-1.2.0-tar-gz"
+  BANNERTOOL_SHA256: "c73de017f48224230958191b0da952ee5742c7483d652a7b8863b09e76b78f80"
   FFMPEG_VERSION: "9.1"
   FFMPEG_URL: "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz"
   FFMPEG_SHA256: "TODO-sha256-of-ffmpeg-9.1-tar-xz"
@@ -155,10 +155,10 @@ jobs:
               cc=$1; cxx=$2; out=$3; shift 3
               rm -rf bt-obj; mkdir bt-obj
               find bt-src/source -name '*.c' | sort | while read -r f; do
-                  "$cc" -O2 -Ibt-src/source -c "$f" -o "bt-obj/$(printf %s "$f" | tr '/.' '__').o"
+                  "$cc" -O2 -DVERSION_MAJOR=1 -DVERSION_MINOR=2 -DVERSION_MICRO=0 -Ibt-src/source -c "$f" -o "bt-obj/$(printf %s "$f" | tr '/.' '__').o"
               done
               find bt-src/source -name '*.cpp' | sort | while read -r f; do
-                  "$cxx" -O2 -std=gnu++11 -Ibt-src/source -c "$f" -o "bt-obj/$(printf %s "$f" | tr '/.' '__').o"
+                  "$cxx" -O2 -std=gnu++11 -DVERSION_MAJOR=1 -DVERSION_MINOR=2 -DVERSION_MICRO=0 -Ibt-src/source -c "$f" -o "bt-obj/$(printf %s "$f" | tr '/.' '__').o"
               done
               "$cxx" -o "$out" bt-obj/*.o "$@"
           }
@@ -343,10 +343,10 @@ jobs:
           fetch "$BANNERTOOL_URL" dl/bannertool.tar.gz "$BANNERTOOL_SHA256"
           tar -xzf dl/bannertool.tar.gz -C bt-src --strip-components=1
           find bt-src/source -name '*.c' | sort | while read -r f; do
-              clang -O2 -Ibt-src/source -c "$f" -o "bt-obj/$(printf %s "$f" | tr '/.' '__').o"
+              clang -O2 -DVERSION_MAJOR=1 -DVERSION_MINOR=2 -DVERSION_MICRO=0 -Ibt-src/source -c "$f" -o "bt-obj/$(printf %s "$f" | tr '/.' '__').o"
           done
           find bt-src/source -name '*.cpp' | sort | while read -r f; do
-              clang++ -O2 -std=gnu++11 -Ibt-src/source -c "$f" -o "bt-obj/$(printf %s "$f" | tr '/.' '__').o"
+              clang++ -O2 -std=gnu++11 -DVERSION_MAJOR=1 -DVERSION_MINOR=2 -DVERSION_MICRO=0 -Ibt-src/source -c "$f" -o "bt-obj/$(printf %s "$f" | tr '/.' '__').o"
           done
           clang++ -o tools-out/mac/bin/bannertool bt-obj/*.o
           for f in bt-src/LICENSE* bt-src/COPYING*; do
