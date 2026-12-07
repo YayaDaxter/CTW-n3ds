@@ -121,12 +121,14 @@ def pick_command(kind, platform=None, which=shutil.which):
         cmd = [zenity, "--file-selection", f"--title={title}"]
         if folder:
             return cmd + ["--directory"]
-        return cmd + [f"--file-filter={' '.join(patterns)}", "--file-filter=*"]
+        both = " ".join(p for pat in patterns for p in (pat, pat.upper()))   # GTK patterns are case-sensitive
+        return cmd + [f"--file-filter={both}", "--file-filter=*"]
     if kdialog:
         start = str(Path.home())
         if folder:
             return [kdialog, "--title", title, "--getexistingdirectory", start]
-        return [kdialog, "--title", title, "--getopenfilename", start, " ".join(patterns) + " *"]
+        return [kdialog, "--title", title, "--getopenfilename", start,
+                " ".join(p for pat in patterns for p in (pat, pat.upper())) + " *"]
     return None
 
 
@@ -205,6 +207,10 @@ def pick(kind):
         return {"path": None, "manual": True,
                 "error": f"Не удалось открыть окно выбора ({e}). Вставьте путь в поле вручную."}
     path = clean_path(r.stdout, folder=PICK[kind][0])
+    if not path and sys.platform == "win32" and (r.stderr or "").strip():
+        # PowerShell could not show the dialog (blocked by a policy or an antivirus): that is not "cancelled"
+        return {"path": None, "manual": True,
+                "error": "Окно выбора не открылось (" + r.stderr.strip()[-200:] + "). Вставьте полный путь в поле вручную."}
     if r.returncode != 0 or not path:
         return {"path": None}                     # cancelled
     return {"path": path}

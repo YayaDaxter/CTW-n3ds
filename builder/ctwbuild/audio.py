@@ -256,7 +256,10 @@ def run(jobs, cache, ffmpeg, dspenc, img=None, workers=None, log=print, progress
     tmp = cache / "tmp"
     tmp.mkdir(exist_ok=True)
     for old in tmp.iterdir():
-        old.unlink()
+        try:
+            old.unlink()
+        except OSError:                      # Windows: still open in a tool left over from a killed build
+            pass
     for t in (ffmpeg, dspenc):
         if not Path(t).is_file():
             raise AudioError(f"{t} is missing")

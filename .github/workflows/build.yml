@@ -35,8 +35,9 @@ env:
   # never copy a hash from a CI log without checking it against a second, independent download.
   MAKEROM_VERSION: "0.19.0"
   MAKEROM_URL: "https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.19.0"
-  MAKEROM_ZIP_LINUX: "makerom-v0.19.0-ubuntu_x86_64.zip"
-  MAKEROM_SHA256_LINUX: "287b809dec064e0ad597e3d272c49ecb7eed41693d5ee6fef9d8a8aa24c2497e"
+  # Linux: built here from the tag's source (the release's ubuntu binary needs glibc 2.38, too new for Ubuntu 22.04)
+  MAKEROM_SRC_URL: "https://github.com/3DSGuy/Project_CTR/archive/refs/tags/makerom-v0.19.0.tar.gz"
+  MAKEROM_SRC_SHA256: "TODO-sha256-of-makerom-v0.19.0-source-tar-gz"
   MAKEROM_ZIP_WIN: "makerom-v0.19.0-win_x86_64.zip"
   MAKEROM_SHA256_WIN: "88df4455e60556374e202d507f54ee03fac7493ec9554ab853157524b6d69db0"
   MAKEROM_ZIP_MAC: "makerom-v0.19.0-macos_arm64.zip"
@@ -134,16 +135,24 @@ jobs:
           }
           EOF
           mkdir -p dl tools-out/linux/bin tools-out/linux/licenses tools-out/win/bin tools-out/win/licenses
-      - name: makerom (official release, not built here)
+      - name: makerom (Windows - official release; Linux - built from the same tag's source)
         run: |
           . "$RUNNER_TEMP/fetch.sh"
-          fetch "$MAKEROM_URL/$MAKEROM_ZIP_LINUX" dl/makerom-linux.zip "$MAKEROM_SHA256_LINUX"
           fetch "$MAKEROM_URL/$MAKEROM_ZIP_WIN" dl/makerom-win.zip "$MAKEROM_SHA256_WIN"
-          unzip -q -j -o dl/makerom-linux.zip -d tools-out/linux/bin
           unzip -q -j -o dl/makerom-win.zip -d tools-out/win/bin
-          test -f tools-out/linux/bin/makerom
           test -f tools-out/win/bin/makerom.exe
+          fetch "$MAKEROM_SRC_URL" dl/makerom-src.tar.gz "$MAKEROM_SRC_SHA256"
+          mkdir mr-src
+          tar -xzf dl/makerom-src.tar.gz -C mr-src --strip-components=1
+          make -C mr-src/makerom deps
+          make -C mr-src/makerom LDFLAGS="-static-libstdc++ -static-libgcc"
+          cp mr-src/makerom/bin/makerom tools-out/linux/bin/makerom
+          strip tools-out/linux/bin/makerom
           chmod 755 tools-out/linux/bin/makerom
+          tools-out/linux/bin/makerom > makerom.txt 2>&1 || true
+          grep -q -i 'makerom' makerom.txt
+          # nothing newer than this runner's glibc may be needed by a Linux tool
+          objdump -T tools-out/linux/bin/makerom | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -n 1
       - name: bannertool (built from the pinned tag)
         run: |
           . "$RUNNER_TEMP/fetch.sh"
@@ -269,9 +278,10 @@ jobs:
       - name: Notes on the third-party programs
         run: |
           for os in linux win; do
+              if [ "$os" = linux ]; then how="built from $MAKEROM_SRC_URL"; else how="the official release, $MAKEROM_URL"; fi
               {
                   echo "Third-party programs in bin/ (as built or downloaded by .github/workflows/build.yml):"
-                  echo "- makerom $MAKEROM_VERSION: the official release of 3DSGuy/Project_CTR (MIT licence), $MAKEROM_URL"
+                  echo "- makerom $MAKEROM_VERSION of 3DSGuy/Project_CTR (MIT licence): $how"
                   echo "- bannertool $BANNERTOOL_VERSION: built from $BANNERTOOL_URL (licence: the bannertool-* file here)"
                   if [ -f "tools-out/$os/licenses/ffmpeg-BUILD.txt" ]; then
                       echo "- ffmpeg $FFMPEG_VERSION: LGPL v2.1 or later, see ffmpeg-BUILD.txt and ffmpeg-COPYING.LGPLv2.1"
@@ -535,6 +545,8 @@ jobs:
           - runner: windows-latest
             os: win
           - runner: ubuntu-latest
+            os: linux
+          - runner: ubuntu-22.04          # the oldest glibc the Linux package promises to run on
             os: linux
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15

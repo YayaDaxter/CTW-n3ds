@@ -208,7 +208,7 @@ class Window(unittest.TestCase):
     def test_pick_linux(self):
         z = server.pick_command("iso", "linux", which_only("zenity", "kdialog"))       # zenity first
         self.assertEqual(z[:2], ["/usr/bin/zenity", "--file-selection"])
-        self.assertIn("--file-filter=*.iso *.cso", z)
+        self.assertIn("--file-filter=*.iso *.ISO *.cso *.CSO", z)
         self.assertNotIn("--directory", z)
         self.assertIn("--directory", server.pick_command("mod", "linux", which_only("zenity")))
         k = server.pick_command("dsp", "linux", which_only("kdialog"))
@@ -273,7 +273,7 @@ class Launchers(unittest.TestCase):
         self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))           # CR LF throughout
         text = raw.decode("ascii")
         for need in ('if exist "python\\python.exe" set "PY=python\\python.exe"', 'set "PY=py -3"', 'set "PY=python"',
-                     "%PY% -I -X utf8 app\\server.py %*", 'cd /d "%~dp0"', "(3, 9)"):
+                     "%PY% -I -X utf8 app\\server.py %*", 'pushd "%~dp0"', "(3, 9)"):
             self.assertIn(need, text)
         self.assertLess(text.index("python\\python.exe"), text.index("py -3"))     # the bundled one first
 
