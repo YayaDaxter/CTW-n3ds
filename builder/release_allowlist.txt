@@ -1,4 +1,4 @@
-# release_allowlist.txt - what tools/export_public.py copies into the public export.  Only files we wrote.
+# release_allowlist.txt - what tools/export_public.py copies into the public export.  Only the project's own files.
 # One glob per line, relative to the project folder ("*" stays inside one folder, "**" crosses folders).
 #   SRC -> DST   export under another path (DST ending in "/" = into that folder)
 #   !GLOB        also allows the files past the binary / extension ban (.bin, pictures ...); the script's own deny
@@ -38,8 +38,13 @@ builder/ctw.py
 builder/freeze.py
 builder/manifest.json
 builder/CTW Builder.command
-builder/CTW Builder.bat                # Windows launcher (tests/test_portable.py reads it)
+builder/CTW Builder.bat                # Windows fallback launcher (tests/test_portable.py reads it)
 builder/ctw-builder.sh                 # Linux launcher (idem)
+builder/launcher/ctw_builder_win.c     # "CTW Builder.exe", the Windows launcher (the release build compiles it)
+builder/launcher/ctw_builder_win.rc    # its icon, version block, manifest
+builder/launcher/ctw_builder.manifest
+builder/launcher/make_icon.py          # draws ctw_builder.ico
+!builder/launcher/ctw_builder.ico      # the project's own drawing (make_icon.py), nothing from the ROM
 builder/ctwbuild/*.py
 builder/app/page.html
 builder/app/server.py
@@ -49,7 +54,7 @@ builder/profiles/default.json
 builder/tests/*.py
 builder/data/prep_recipe.json
 builder/data/ctw.rsf
-!builder/data/icons/icon*.bin         # our own station badges (tools/audio/make_station_icons.py), 3080 bytes each
+!builder/data/icons/icon*.bin         # the project's own station badges (tools/audio/make_station_icons.py), 3080 bytes each
 !builder/data/romhot_seed.bin         # block heat map only, no game bytes
 builder/release_allowlist.txt
 

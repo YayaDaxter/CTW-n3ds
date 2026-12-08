@@ -51,6 +51,7 @@ GENERATED = ("gitinfo.h", "*_shbin.h")               # build outputs next to the
 DENY_DIRS = {                                        # a folder with this name anywhere in the path
     "rom", "romfs", "oracle", "build", "build_emu", "build-out", "logs", "mods", "memory", "chat", "keys", "snaps",
     "audio_repro", ".venv", "venv", ".claude", ".private", ".git", "__pycache__",
+    "stations",                                      # the embedded stations pack (third-party mod audio), unpacked
 }
 DENY_PREFIXES = (                                    # path prefixes
     "game/ctw-native-", "game/engine/frames", "game/engine/viewer3d", "tools/azahar", "tools/ffmpeg", "tools/ctr",
@@ -62,6 +63,7 @@ DENY_NAMES = (                                       # file name globs
     "rec_credits.bin", "logo_black.bin", "hdcars.bin", "seed_save_100.sav", "gitinfo.h", "*_shbin.h", "log.txt",
     "trace.txt", "buildinfo-*.json", "banner_*.png", "home_*.png", "*.local.json", "scrub_words.txt", ".ds_store",
     "dspfirm.cdc", "boot9.bin", "movable.sed", ".env", ".env.*", "dspenc", "makerom", "bannertool", "ffmpeg",
+    "stations-pack*",                                # the pack itself (ctw.py stations-pack), whatever its extension
 )
 DENY_EXT = {
     "nds", "iso", "cso", "sav", "snap", "cia", "3dsx", "elf", "smdh", "bnr", "cgfx", "bcwav", "cwav", "ctwa", "at3",

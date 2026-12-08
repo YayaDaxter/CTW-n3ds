@@ -3,7 +3,11 @@ import SwiftUI
 
 // CTW Builder.app - the builder's Mac window (ctwbuild/macapp.py assembles the bundle).
 //     "CTW Builder"                         the window
-//     "CTW Builder" --selftest              no window: python, engine env, station list, a wrong .nds refused; exit 0/1
+//     "CTW Builder" --selftest              no window: the text table (both languages), python, engine env, station
+//                                           list, a wrong .nds refused; exit 0/1; prints the python it ran on.
+//                                           With --require-bundled-python it fails unless that is the app's own
+//                                           Contents/Resources/python/bin/python3.  With --lang en (or ru) every
+//                                           request carries that "lang" (without it none: the engine's default)
 //     "CTW Builder" --headless REQUEST.json no window: a whole build through the window's engine path, log on stdout
 //     "CTW Builder" --render-iconset DIR    draws AppIcon.iconset (macapp.py runs it before iconutil)
 //     "CTW Builder" --snapshot FILE.png     the window as usual, then (8 s later) its own picture into FILE.png and
@@ -17,11 +21,15 @@ enum Launcher {
         if let i = args.firstIndex(of: "--render-iconset"), i + 1 < args.count {
             exit(Icon.renderSet(to: args[i + 1]))
         }
+        var lang: String?
+        if let i = args.firstIndex(of: "--lang"), i + 1 < args.count {
+            lang = args[i + 1]
+        }
         if args.contains("--selftest") {
-            exit(Headless.selftest())
+            exit(Headless.selftest(requireBundled: args.contains("--require-bundled-python"), lang: lang))
         }
         if let i = args.firstIndex(of: "--headless"), i + 1 < args.count {
-            exit(Headless.build(requestFile: args[i + 1]))
+            exit(Headless.build(requestFile: args[i + 1], lang: lang))
         }
         CTWBuilderApp.main()
     }
@@ -30,6 +38,7 @@ enum Launcher {
 struct CTWBuilderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @ObservedObject private var model = BuildModel.shared
+    @AppStorage("lang") private var lang = L.system
 
     var body: some Scene {
         WindowGroup("CTW Builder") {
@@ -37,7 +46,8 @@ struct CTWBuilderApp: App {
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
-                Button("О программе CTW Builder") { AppDelegate.showAbout() }
+                let _ = lang
+                Button(L.t("menu.about")) { AppDelegate.showAbout() }
             }
             CommandGroup(replacing: .newItem) {}                // one window: no "New window"
         }
@@ -53,10 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard m.isBuilding else { return .terminateNow }
         let a = NSAlert()
         a.alertStyle = .warning
-        a.messageText = "Идёт сборка"
-        a.informativeText = "Остановить сборку и выйти? Временные файлы будут удалены, готового файла не будет."
-        a.addButton(withTitle: "Остановить и выйти")
-        a.addButton(withTitle: "Продолжить сборку")
+        a.messageText = L.t("quit.title")
+        a.informativeText = L.t("quit.text")
+        a.addButton(withTitle: L.t("quit.stop"))
+        a.addButton(withTitle: L.t("quit.continue"))
         guard a.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
         m.cancelBuild { NSApp.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
@@ -98,22 +108,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
+    /// a public app made with the stations pack (ctw.py app --public --stations-pack): third-party music inside
+    static var hasStations: Bool {
+        FileManager.default.fileExists(atPath: Engine.resources.appendingPathComponent("stations/index.json").path)
+    }
+
+    /// the public app's text (Strings.swift about.intro, about.pub.*): nothing private is inside it, so only the
+    /// result is called private
+    static var publicCredits: String {
+        var t = L.t("about.intro") + "\n\n" + L.t(hasStations ? "about.pub.nogame.stations" : "about.pub.nogame")
+            + " " + L.t("about.pub.result") + "\n\n" + L.t("about.pub.tools")
+        if FileManager.default.fileExists(atPath: Engine.resources.appendingPathComponent("licenses").path) {
+            t += "\n\n" + L.t("about.pub.licenses")
+        }
+        if hasStations { t += "\n\n" + L.t("about.stations", Engine.modPage) }
+        return t
+    }
+
+    static var privateCredits: String {
+        L.t("about.intro") + "\n\n" + L.t("about.priv.private") + "\n\n" + L.t("about.priv.tools")
+    }
+
+    /// the panel in the window's language: the copyright line too (Info.plist's follows the system language)
     static func showAbout() {
-        let credits = """
-        Сборщик порта GTA Chinatown Wars (Nintendo DS) для New 3DS. Делает файл .cia из вашей копии игры; всё \
-        делается на этом Mac, в интернет ничего не отправляется.
-
-        Только для личного использования. Программу и всё, что она делает, не выкладывайте и не передавайте: \
-        внутри чужая музыка радио-мода, файл rom_delta.bin (сделан из данных игры) и чужие программы.
-
-        Чужие программы внутри: makerom (Project_CTR, MIT), bannertool (Steveice10, MIT), ffmpeg (FFmpeg, GPL). \
-        Музыка станций - файлы радио-мода GTA IV, без изменений. Значок нарисован для этой программы.
-        """
+        let credits = Engine.isPublic ? publicCredits : privateCredits
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "CTW Builder",
-            .applicationVersion: "версия \(Engine.tag)",
+            .applicationVersion: L.t("about.version", Engine.tag),
             .version: "",
+            NSApplication.AboutPanelOptionKey(rawValue: "Copyright"):
+                L.t(Engine.isPublic ? "about.pub.copyright" : "about.priv.copyright"),
             .credits: NSAttributedString(string: credits, attributes: [.font: NSFont.systemFont(ofSize: 11),
                                                                        .foregroundColor: NSColor.labelColor]),
         ])

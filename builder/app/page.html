@@ -46,76 +46,81 @@
   #done { display:none; border-color: var(--ok); }
   #fail { display:none; border-color: var(--bad); color: var(--bad); }
   .foot { color:var(--dim); font-size:13px; margin-top:14px; }
+  a { color: var(--acc); }
+  .top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .lang { margin-top:10px; color:var(--dim); white-space:nowrap; }
+  .lang button { padding:2px 8px; border:none; background:none; color:var(--dim); font-size:13px; }
+  .lang button.on { color:var(--ink); font-weight:600; }
 </style>
 </head>
 <body>
 <main>
-  <h1>CTW Builder</h1>
-  <p class="sub">Собирает порт GTA Chinatown Wars для New 3DS из вашей копии игры. Всё делается на этом компьютере,
-     в интернет ничего не отправляется. <span id="tag"></span></p>
-  <p class="hint">Путь к файлу или папке можно не выбирать кнопкой, а вставить прямо в поле (в любой системе).</p>
+  <div class="top">
+    <h1>CTW Builder</h1>
+    <div class="lang"><button id="lang-ru">RU</button>|<button id="lang-en">EN</button></div>
+  </div>
+  <p class="sub"><span data-t="sub"></span> <span id="tag"></span></p>
+  <p class="hint" data-t="paste_hint"></p>
   <p class="st bad" id="paste-note" style="display:none"></p>
 
   <section>
-    <h2>1. Файл игры для Nintendo DS (.nds) <small>- обязательно</small></h2>
-    <p class="hint">Европейская версия, код YGXP, ревизия 0. Подойдёт и «обычный», и «разлоченный» файл, и .zip с ним.</p>
-    <div class="row"><input type="text" id="nds" placeholder="путь к файлу .nds"><button data-pick="nds">Выбрать…</button></div>
+    <h2><span data-t="h_nds"></span> <small data-t="required"></small></h2>
+    <p class="hint" id="rom-hint"></p>
+    <div class="row"><input type="text" id="nds" data-ph="ph_nds"><button data-pick="nds" data-t="choose"></button></div>
     <p class="st" id="st-rom"></p>
   </section>
 
   <section>
-    <h2>2. Образ PSP-версии (.iso) <small>- по желанию</small></h2>
-    <p class="hint">Даёт музыку и звуки в лучшем качестве и 6 станций, которых нет на DS. Без него в игре родной звук DS.</p>
-    <div class="row"><input type="text" id="iso" placeholder="путь к файлу .iso или .cso (можно оставить пустым)"><button data-pick="iso">Выбрать…</button></div>
+    <h2><span data-t="h_iso"></span> <small data-t="optional"></small></h2>
+    <p class="hint" data-t="iso_hint"></p>
+    <div class="row"><input type="text" id="iso" data-ph="ph_iso"><button data-pick="iso" data-t="choose"></button></div>
     <p class="st" id="st-iso"></p>
   </section>
 
   <section>
-    <h2>3. Папка радио-мода <small>- по желанию</small></h2>
-    <p class="hint">Станции GTA IV из вашего мода (папка, где лежат RADIO1.at3, DFA.at3 и т. д.). В сборщик мод не входит.</p>
-    <div class="row"><input type="text" id="mod" placeholder="путь к папке мода (можно оставить пустым)"><button data-pick="mod">Выбрать…</button></div>
+    <h2><span data-t="h_mod"></span> <small data-t="optional"></small></h2>
+    <p class="hint" id="mod-hint"></p>
+    <div class="row"><input type="text" id="mod" data-ph="ph_mod"><button data-pick="mod" data-t="choose"></button></div>
     <p class="st" id="st-mod"></p>
   </section>
 
   <section>
-    <h2>4. Радиостанции</h2>
-    <p class="hint">Пять станций самой игры есть всегда. Отметьте, какие дополнительные добавить. Номер у станции
-       постоянный: от него зависят значок и то, в каких машинах она играет.</p>
-    <table id="stations"><tr><td class="dim">Укажите образ PSP и/или папку мода - здесь появится список.</td></tr></table>
+    <h2 data-t="h_stations"></h2>
+    <p class="hint" data-t="stations_hint"></p>
+    <p class="hint" id="mod-note"><span data-t="mod_note"></span>
+       <a id="mod-link" href="https://libertycity.net/files/gta-chinatown-wars/226884-radiostations-from-gta-4-eflc.html"
+          target="_blank" rel="noopener noreferrer" data-t="mod_link"></a>. <span id="mod-more"></span></p>
+    <table id="stations"></table>
     <p class="total" id="total"></p>
   </section>
 
   <section>
-    <h2>5. Звуковая прошивка dspfirm.cdc <small>- по желанию</small></h2>
-    <p class="hint">Без этого файла на консоли нет звука. Обычно он уже лежит на SD-карте в папке 3ds (тогда здесь
-       ничего выбирать не нужно). Если его нет: меню Luma (L + вниз + Select) → Miscellaneous options → Dump DSP
-       firmware. Можно вложить его в сборку - укажите файл со своей SD-карты.</p>
-    <div class="row"><input type="text" id="dsp" placeholder="путь к dspfirm.cdc (можно оставить пустым)"><button data-pick="dsp">Выбрать…</button></div>
+    <h2><span data-t="h_dsp"></span> <small data-t="optional"></small></h2>
+    <p class="hint" data-t="dsp_hint"></p>
+    <div class="row"><input type="text" id="dsp" data-ph="ph_dsp"><button data-pick="dsp" data-t="choose"></button></div>
     <p class="st" id="st-dsp"></p>
   </section>
 
   <section>
-    <h2>6. Вид сборки</h2>
-    <p>Получится один файл .cia: игра, музыка и станции - всё внутри. Сохранение игра хранит внутри себя.</p>
+    <h2 data-t="h_kind"></h2>
+    <p data-t="kind_text"></p>
     <div class="kinds">
-      <label><input type="checkbox" id="test"> <b>Тестовая версия</b> - игра пишет логи и отметки ошибок в папку 3ds/ctw_logs на SD-карте, в меню
-        на ZL+ZR есть страница TEST с отметкой ошибок. Без галочки - чистая сборка для игрока: ни логов, ни отметок.</label>
-      <label id="starter_save_row" style="display:none"><input type="checkbox" id="starter_save"> <b>Начать с тестового сохранения (всё открыто, 100 %)</b> -
-        только для проверки: игра начнётся с пройденным сюжетом. Своё сохранение не заменяется.</label>
+      <label><input type="checkbox" id="test"> <b data-t="test_b"></b> <span data-t="test_text"></span></label>
+      <label id="starter_save_row" style="display:none"><input type="checkbox" id="starter_save"> <b data-t="save_b"></b>
+        <span data-t="save_text"></span></label>
     </div>
   </section>
 
   <section>
-    <h2>7. Куда положить результат</h2>
-    <div class="row"><input type="text" id="out" placeholder="папка для результата"><button data-pick="out">Выбрать…</button></div>
-    <p class="hint" style="margin-top:6px">Временные файлы удаляются после сборки. Прежние сборки в этой папке
-       не перезаписываются: новая получает другое имя.</p>
+    <h2 data-t="h_out"></h2>
+    <div class="row"><input type="text" id="out" data-ph="ph_out"><button data-pick="out" data-t="choose"></button></div>
+    <p class="hint" style="margin-top:6px" data-t="out_hint"></p>
   </section>
 
   <section>
     <div class="row" style="align-items:center">
-      <button class="main" id="go">Собрать</button>
-      <button id="stop" style="display:none">Остановить</button>
+      <button class="main" id="go" data-t="go"></button>
+      <button id="stop" style="display:none" data-t="stop"></button>
       <span id="phase" style="color:var(--dim)"></span>
     </div>
     <p style="margin:10px 0 0"><progress id="bar" value="0" max="1"></progress></p>
@@ -123,33 +128,131 @@
   </section>
 
   <section id="done">
-    <h2>Готово</h2>
+    <h2 data-t="done"></h2>
     <p id="done-text"></p>
-    <div class="row"><button id="reveal">Показать .cia в Finder</button></div>
-    <p class="hint" style="margin-top:8px">Дальше: скопируйте .cia на SD-карту консоли и установите через FBI
-       (SD → файл → Install and delete CIA). Подробности - в текстовом файле рядом с .cia.</p>
-    <p style="margin:10px 0 4px"><b>Важно</b></p>
+    <div class="row"><button id="reveal"></button></div>
+    <p class="hint" style="margin-top:8px" data-t="done_next"></p>
+    <p style="margin:10px 0 4px"><b data-t="important"></b></p>
     <ul id="done-notes" style="margin:0; padding-left:20px"></ul>
   </section>
-  <section id="fail"><h2>Не получилось</h2><p id="fail-text"></p></section>
+  <section id="fail"><h2 data-t="failed"></h2><p id="fail-text"></p></section>
 
-  <p class="foot">Сохранение и настройки игра хранит внутри себя: при удалении игры они удаляются. Перед этим
-     сохраните его на карту: меню ZL+ZR → Export save to SD (3ds/ctw_save/ctw.sav).
-     Чтобы закрыть сборщик, просто закройте эту вкладку.</p>
+  <p class="foot" data-t="foot"></p>
 </main>
 <script>
 const API = "/__TOKEN__/api/";
 const $ = id => document.getElementById(id);
 const FIELDS = ["nds", "iso", "mod", "dsp", "out"];
+// every text of the page: key -> [ru, en]; {x} are filled in by t().  The builder's own texts (checks, genres,
+// log, notes) come from the server in the language each request names ("lang").
+const TEXT = {
+  sub: ["Собирает порт GTA Chinatown Wars для New 3DS из вашей копии игры. Всё делается на этом компьютере, в интернет ничего не отправляется.",
+        "Builds the GTA Chinatown Wars port for New 3DS from your copy of the game. Everything happens on this computer, nothing is sent to the internet."],
+  tag: ["Версия сборщика: {tag}.", "Builder version: {tag}."],
+  paste_hint: ["Путь к файлу или папке можно не выбирать кнопкой, а вставить прямо в поле (в любой системе).",
+               "A file or folder path can also be pasted straight into the field instead of using the button (on any system)."],
+  required: ["- обязательно", "- required"],
+  optional: ["- по желанию", "- optional"],
+  choose: ["Выбрать…", "Choose…"],
+  h_nds: ["1. Файл игры для Nintendo DS (.nds)", "1. Nintendo DS game file (.nds)"],
+  rom_hint: ["Европейская версия, код YGXP, ревизия 0. Подойдёт файл .nds или .zip с ним.",
+             "European version, code YGXP, revision 0. A .nds file or a .zip with it will do."],
+  rom_hint_dec: ["Европейская версия, код YGXP, ревизия 0. Нужен расшифрованный дамп (.nds или .zip с ним): «обычный» (зашифрованный) дамп этот сборщик не принимает.",
+                 "European version, code YGXP, revision 0. A decrypted dump is needed (.nds or a .zip with it): this builder does not take a \"plain\" (encrypted) dump."],
+  rom_hint_any: ["Европейская версия, код YGXP, ревизия 0. Подойдёт любой вид дампа (и «обычный», и расшифрованный) и .zip с ним.",
+                 "European version, code YGXP, revision 0. Any kind of dump will do (\"plain\" or decrypted), also inside a .zip."],
+  ph_nds: ["путь к файлу .nds", "path to the .nds file"],
+  h_iso: ["2. Образ PSP-версии (.iso)", "2. PSP version image (.iso)"],
+  iso_hint: ["Даёт музыку и звуки в лучшем качестве и 6 станций, которых нет на DS. Без него в игре родной звук DS.",
+             "Gives better music and sound and 6 stations the DS version lacks. Without it the game has the DS version's own sound."],
+  ph_iso: ["путь к файлу .iso или .cso (можно оставить пустым)", "path to the .iso or .cso file (may stay empty)"],
+  no_music_tools: ["В этой копии сборщика нет программ для музыки (ffmpeg, dspenc): образ PSP и мод использовать не получится.",
+                   "This copy of the builder has no music programs (ffmpeg, dspenc): the PSP image and the mod cannot be used."],
+  h_mod: ["3. Папка радио-мода", "3. Radio mod folder"],
+  mod_hint: ["Станции GTA IV из вашего мода (папка, где лежат RADIO1.at3, DFA.at3 и т. д.). Музыки мода в сборщике нет.",
+             "GTA IV stations from your mod (the folder that holds RADIO1.at3, DFA.at3 and so on). The builder carries no mod music."],
+  mod_hint_emb: ["Не обязательно: станции мода ({n}) уже встроены в программу. Папка мода (в ней лежат RADIO1.at3, DFA.at3 и т. д.) нужна только для остальных его станций - четырёх очень длинных.",
+                 "Not needed: the mod stations ({n}) are already built into the program. The mod folder (it holds RADIO1.at3, DFA.at3 and so on) is only for its other stations - the four very long ones."],
+  ph_mod: ["путь к папке мода (можно оставить пустым)", "path to the mod folder (may stay empty)"],
+  h_stations: ["4. Радиостанции", "4. Radio stations"],
+  stations_hint: ["Пять станций самой игры есть всегда. Отметьте, какие дополнительные добавить. Номер у станции постоянный: от него зависят значок и то, в каких машинах она играет.",
+                  "The game's own five stations are always there. Tick the extra ones to add. A station's number is fixed: its icon and the cars it plays in depend on it."],
+  mod_note: ["Станции мода взяты из фанатского радио-мода (станции GTA IV и EFLC):",
+             "The mod stations come from a fan-made radio mod (GTA IV and EFLC stations):"],
+  mod_link: ["страница мода", "the mod's page"],
+  mod_more: ["Музыки мода в сборщике нет: чтобы добавить его станции, скачайте мод по этой ссылке и укажите его папку в разделе 3.",
+             "The builder carries no mod music: to add its stations, download the mod from this link and give its folder in section 3."],
+  mod_more_emb: ["Встроено станций: {n}. Ещё четыре (очень длинные) появятся, если скачать мод по этой ссылке и указать его папку в разделе 3.",
+                 "Stations built in: {n}. Four more (very long ones) appear when the mod is downloaded from this link and its folder is given in section 3."],
+  no_stations: ["Укажите образ PSP и/или папку мода - здесь появится список.",
+                "Give the PSP image and/or the mod folder - the list appears here."],
+  grp_psp: ["Станции PSP-версии (из образа)", "PSP version stations (from the image)"],
+  grp_mod: ["Станции мода", "Mod stations"],
+  grp_long: ["Станции мода - очень длинные (по умолчанию выключены)", "Mod stations - very long (off by default)"],
+  embedded: ["встроена в программу", "built into the program"],
+  need_iso: ["нужен образ PSP", "needs the PSP image"],
+  not_in_mod: ["нет в папке мода", "not in the mod folder"],
+  need_mod: ["нужна папка мода", "needs the mod folder"],
+  total: ["Станций в игре будет: {all} (5 родных + {n}). Музыка: около {music}{base}. Файл .cia: около {cia}.",
+          "Stations in the game: {all} (its own 5 + {n}). Music: about {music}{base}. The .cia file: about {cia}."],
+  total_base: [" (из них {mb} - звук PSP для родных станций и мелодий)", " ({mb} of it is the PSP sound for the game's own stations and tunes)"],
+  mb: ["{n} МБ", "{n} MB"],
+  minutes: ["{n} мин", "{n} min"],
+  hours: ["{n} ч", "{n} h"],
+  h_dsp: ["5. Звуковая прошивка dspfirm.cdc", "5. Sound firmware dspfirm.cdc"],
+  dsp_hint: ["Без этого файла на консоли нет звука. Обычно он уже лежит на SD-карте в папке 3ds (тогда здесь ничего выбирать не нужно). Если его нет: меню Luma (L + вниз + Select) → Miscellaneous options → Dump DSP firmware. Можно вложить его в сборку - укажите файл со своей SD-карты.",
+             "Without this file the console has no sound. Usually it is already on the SD card in the 3ds folder (then nothing needs choosing here). If it is missing: Luma menu (L + Down + Select) → Miscellaneous options → Dump DSP firmware. It can be put into the build - give the file from your SD card."],
+  ph_dsp: ["путь к dspfirm.cdc (можно оставить пустым)", "path to dspfirm.cdc (may stay empty)"],
+  h_kind: ["6. Вид сборки", "6. Kind of build"],
+  kind_text: ["Получится один файл .cia: игра, музыка и станции - всё внутри. Сохранение игра хранит внутри себя.",
+              "The result is one .cia file: the game, the music and the stations are all inside. The game keeps its save inside itself."],
+  test_b: ["Тестовая версия", "Test version"],
+  test_text: ["- игра пишет логи и отметки ошибок в папку 3ds/ctw_logs на SD-карте, в меню на ZL+ZR есть страница TEST с отметкой ошибок. Без галочки - чистая сборка для игрока: ни логов, ни отметок.",
+              "- the game writes logs and bug marks to the folder 3ds/ctw_logs on the SD card, the ZL+ZR menu has a TEST page for marking bugs. Unticked: a clean build for a player, no logs and no marks."],
+  save_b: ["Начать с тестового сохранения (всё открыто, 100 %)", "Start from the test save (everything unlocked, 100 %)"],
+  save_text: ["- только для проверки: игра начнётся с пройденным сюжетом. Своё сохранение не заменяется.",
+              "- for checking only: the game starts with the story completed. An existing save is not replaced."],
+  h_out: ["7. Куда положить результат", "7. Where to put the result"],
+  ph_out: ["папка для результата", "folder for the result"],
+  out_hint: ["Временные файлы удаляются после сборки. Прежние сборки в этой папке не перезаписываются: новая получает другое имя.",
+             "Temporary files are removed after the build. Earlier builds in this folder are not overwritten: a new one gets another name."],
+  go: ["Собрать", "Build"],
+  stop: ["Остановить", "Stop"],
+  done: ["Готово", "Done"],
+  done_file: ["Файл: {path} ({size}).", "File: {path} ({size})."],
+  reveal_darwin: ["Показать .cia в Finder", "Show the .cia in Finder"],
+  reveal_win32: ["Показать .cia в Проводнике", "Show the .cia in Explorer"],
+  reveal_other: ["Открыть папку с .cia", "Open the folder with the .cia"],
+  done_next: ["Дальше: скопируйте .cia на SD-карту консоли и установите через FBI (SD → файл → Install and delete CIA). Подробности - в текстовом файле рядом с .cia.",
+              "Next: copy the .cia to the console's SD card and install it with FBI (SD → the file → Install and delete CIA). Details are in the text file next to the .cia."],
+  important: ["Важно", "Important"],
+  failed: ["Не получилось", "It did not work"],
+  foot: ["Сохранение и настройки игра хранит внутри себя: при удалении игры они удаляются. Перед этим сохраните его на карту: меню ZL+ZR → Export save to SD (3ds/ctw_save/ctw.sav). Чтобы закрыть сборщик, просто закройте это окно (или вкладку). Если закрыть его во время сборки, сборка остановится.",
+         "The game keeps its save and settings inside itself: deleting the game deletes them. Export the save to the card first: ZL+ZR menu → Export save to SD (3ds/ctw_save/ctw.sav). To close the builder, just close this window (or tab). Closing it during a build stops the build."],
+  no_picker: ["Окна выбора файлов на этом компьютере нет: вставьте полный путь в поле и нажмите Enter.",
+              "This computer has no file dialog: paste the full path into the field and press Enter."],
+  ph_paste: ["вставьте сюда полный путь и нажмите Enter", "paste the full path here and press Enter"],
+  dead: ["Сборщик не отвечает: он завершил работу. Закройте это окно и запустите «{launcher}» снова.",
+         "The builder does not answer: it has finished. Close this window and start \"{launcher}\" again."],
+  need_nds: ["Сначала выберите файл игры (.nds).", "Choose the game file (.nds) first."],
+  need_out: ["Выберите папку для результата.", "Choose a folder for the result."],
+  no_start: ["Не удалось начать.", "Could not start."],
+};
+let lang = "ru";
+const t = (key, vars) => TEXT[key][lang === "en" ? 1 : 0].replace(/\{(\w+)\}/g, (m, k) => vars && k in vars ? vars[k] : m);
+let embedded = [], appWindow = false, osName = "", tag = "", romHint = "rom_hint", noMusicTools = false, manual = null;
 let launcher = "CTW Builder", known = [], chosen = null, baseBytes = 0, saveAvailable = false, running = false, next = 0, result = null, timer = null, fails = 0;
 
 async function call(name, data) {
   const r = await fetch(API + name, {method: "POST", headers: {"Content-Type": "application/json"},
-                                     body: JSON.stringify(data || {})});
+                                     body: JSON.stringify(Object.assign({lang}, data || {}))});
   return r.json();
 }
-const mb = n => Math.round(n / 1048576) + " МБ";
-function mins(s) { const m = Math.round(s / 60); return m >= 90 ? (m / 60).toFixed(1).replace(".", ",") + " ч" : m + " мин"; }
+const mb = n => t("mb", {n: Math.round(n / 1048576)});
+function mins(s) {
+  const m = Math.round(s / 60);
+  return m >= 90 ? t("hours", {n: (m / 60).toFixed(1).replace(".", lang === "en" ? "." : ",")}) : t("minutes", {n: m});
+}
 
 // a pasted path: Windows' "Copy as path" puts it in quotes
 const clean = v => v.trim().replace(/^"+|"+$/g, "").trim();
@@ -167,26 +270,26 @@ function setStatus(id, part) {
   el.className = "st " + (part ? (part.ok ? "ok" : "bad") : "");
 }
 function drawStations() {
-  const t = $("stations");
+  const tb = $("stations");
   if (!known.some(s => s.available)) {
-    t.innerHTML = '<tr><td>Укажите образ PSP и/или папку мода - здесь появится список.</td></tr>';
+    tb.innerHTML = `<tr><td>${t("no_stations")}</td></tr>`;
     $("total").textContent = "";
     return;
   }
   let html = "", last = "";
   for (const s of known) {
-    const grp = s.source === "psp" ? "Станции PSP-версии (из образа)" :
-                (s["default"] ? "Станции мода" : "Станции мода - очень длинные (по умолчанию выключены)");
+    const grp = t(s.source === "psp" ? "grp_psp" : (s["default"] ? "grp_mod" : "grp_long"));
     if (grp !== last) { html += `<tr><td colspan="3" class="grp">${grp}</td></tr>`; last = grp; }
     const on = s.available && chosen[s.slot];
     html += `<tr class="${s.available ? "" : "off"}"><td><label><input type="checkbox" data-slot="${s.slot}" ` +
             `${on ? "checked" : ""} ${s.available ? "" : "disabled"}> <b>${s.name}</b></label> ` +
-            `<span style="color:var(--dim)">${s.genre || ""}</span></td>` +
-            `<td class="num">${s.available ? mins(s.seconds) : (s.source === "psp" ? "нужен образ PSP" : "нет в папке мода")}</td>` +
+            `<span style="color:var(--dim)">${s.genre || ""}${s.available && s.embedded ? " · " + t("embedded") : ""}</span></td>` +
+            `<td class="num">${s.available ? mins(s.seconds) : t(s.source === "psp" ? "need_iso" :
+              (clean($("mod").value) ? "not_in_mod" : "need_mod"))}</td>` +
             `<td class="num">${s.available ? mb(s.bytes) : ""}</td></tr>`;
   }
-  t.innerHTML = html;
-  for (const c of t.querySelectorAll("input[type=checkbox]"))
+  tb.innerHTML = html;
+  for (const c of tb.querySelectorAll("input[type=checkbox]"))
     c.onchange = () => { chosen[c.dataset.slot] = c.checked; drawTotal(); };
   drawTotal();
 }
@@ -194,9 +297,8 @@ function drawTotal() {
   let n = 0, bytes = baseBytes;
   for (const s of known) if (s.available && chosen[s.slot]) { n++; bytes += s.bytes; }
   const rom = 128 * 1048576;
-  $("total").textContent = `Станций в игре будет: ${5 + n} (5 родных + ${n}). Музыка: около ${mb(bytes)}` +
-    (baseBytes ? ` (из них ${mb(baseBytes)} - звук PSP для родных станций и мелодий)` : "") +
-    `. Файл .cia: около ${mb(bytes + rom + 2097152)}.`;
+  $("total").textContent = t("total", {all: 5 + n, n, music: mb(bytes), cia: mb(bytes + rom + 2097152),
+                                       base: baseBytes ? t("total_base", {mb: mb(baseBytes)}) : ""});
 }
 let describeSeq = 0;
 async function describe() {
@@ -206,6 +308,10 @@ async function describe() {
   const r = await call("describe", d);
   if (seq !== describeSeq) return;
   setStatus("st-rom", r.rom); setStatus("st-iso", r.iso); setStatus("st-mod", r.mod); setStatus("st-dsp", r.dsp);
+  if (!r.iso && noMusicTools) $("st-iso").textContent = t("no_music_tools");
+  // which dumps this copy takes (rom_delta.bin is in it or not): the hint must not promise more than the build
+  romHint = r.encrypted_ok === false ? "rom_hint_dec" : r.encrypted_ok ? "rom_hint_any" : "rom_hint";
+  $("rom-hint").textContent = t(romHint);
   saveAvailable = !!r.starter_save_available;
   $("starter_save_row").style.display = saveAvailable ? "" : "none";
   known = r.stations || [];
@@ -213,6 +319,37 @@ async function describe() {
   if (chosen === null) chosen = {};
   for (const s of known) if (!(s.slot in chosen)) chosen[s.slot] = s["default"];
   drawStations();
+}
+// the lines about the radio mod: with stations inside this copy (init embedded_stations) and without
+function modTexts() {
+  const n = embedded.length;
+  $("mod-hint").textContent = n ? t("mod_hint_emb", {n}) : t("mod_hint");
+  $("mod-more").textContent = n ? t("mod_more_emb", {n}) : t("mod_more");
+}
+// every text of the page in the current language (the static ones by data-t / data-ph, then the computed ones)
+function drawTexts() {
+  document.documentElement.lang = lang;
+  for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
+  for (const el of document.querySelectorAll("[data-ph]")) el.placeholder = t(manual === null ? el.dataset.ph : "ph_paste");
+  $("lang-ru").className = lang === "ru" ? "on" : "";
+  $("lang-en").className = lang === "en" ? "on" : "";
+  $("tag").textContent = tag ? t("tag", {tag}) : "";
+  $("rom-hint").textContent = t(romHint);
+  $("reveal").textContent = t(osName === "darwin" ? "reveal_darwin" : osName === "win32" ? "reveal_win32" : "reveal_other");
+  if (manual !== null) $("paste-note").textContent = manual || t("no_picker");
+  modTexts();
+  drawStations();
+  drawDone();
+}
+// the RU | EN switch: all texts at once; the builder's own (checks, genres, notes, error) are asked for again
+async function setLang(to) {
+  if (to === lang) return;
+  lang = to;
+  if (manual) manual = "";                       // the server's sentence was in the other language: the page's own
+  drawTexts();
+  call("set_lang", {lang}).catch(() => {});      // kept in the settings file for the next start
+  await describe();
+  poll();
 }
 async function pick(kind) {
   const r = await call("pick", {kind});
@@ -222,10 +359,11 @@ async function pick(kind) {
 }
 // no file dialog on this computer (server.py pick_command gave none): the fields take a typed or pasted path
 function manualPaths(text) {
-  $("paste-note").textContent = text || "Окна выбора файлов на этом компьютере нет: вставьте полный путь в поле и нажмите Enter.";
+  manual = text || "";
+  $("paste-note").textContent = manual || t("no_picker");
   $("paste-note").style.display = "";
   for (const b of document.querySelectorAll("button[data-pick]")) b.style.display = "none";
-  for (const f of FIELDS) $(f).placeholder = "вставьте сюда полный путь и нажмите Enter";
+  for (const f of FIELDS) $(f).placeholder = t("ph_paste");
 }
 function appendLog(lines) {
   if (!lines.length) return;
@@ -233,25 +371,32 @@ function appendLog(lines) {
   el.textContent += lines.join("\n") + "\n";
   el.scrollTop = el.scrollHeight;
 }
+function drawDone() {
+  if (!result) return;
+  $("done-text").textContent = t("done_file", {path: result.cia, size: mb(result.bytes)});
+  $("done-notes").replaceChildren(...(result.notes || []).map(x => {
+    const li = document.createElement("li"); li.textContent = x; return li; }));
+}
 async function poll() {
   let s;
   try { s = await call("status", {since: next}); fails = 0; }
   catch (e) {
-    if (++fails >= 5) $("phase").textContent = `Сборщик не отвечает (его окно закрыто?). Запустите «${launcher}» снова.`;
+    if (++fails >= 5) $("phase").textContent = t("dead", {launcher});
     return;
   }
   appendLog(s.log); next = s.next;
   $("bar").value = s.progress;
   $("phase").textContent = s.running ? s.phase : "";
+  // shown already: the notes and the error come in the language of this request (after the switch)
+  if (!running && s.result && result) { result = s.result; drawDone(); }
+  if (!running && s.error && $("fail").style.display === "block") $("fail-text").textContent = s.error;
   if (running && !s.running) {
     running = false;
     $("go").disabled = false; $("stop").style.display = "none";
     if (s.result) {
       result = s.result;
       $("done").style.display = "block";
-      $("done-text").textContent = `Файл: ${result.cia} (${mb(result.bytes)}).`;
-      $("done-notes").replaceChildren(...(result.notes || []).map(t => {
-        const li = document.createElement("li"); li.textContent = t; return li; }));
+      drawDone();
       $("done").scrollIntoView({behavior: "smooth"});
     } else if (s.error) {
       $("fail").style.display = "block";
@@ -262,43 +407,66 @@ async function poll() {
 }
 async function start() {
   const d = inputs();
-  if (!d.nds) { alert("Сначала выберите файл игры (.nds)."); return; }
-  if (!d.out) { alert("Выберите папку для результата."); return; }
+  if (!d.nds) { alert(t("need_nds")); return; }
+  if (!d.out) { alert(t("need_out")); return; }
   $("done").style.display = "none"; $("fail").style.display = "none";
-  $("log").textContent = ""; next = 0;
+  $("log").textContent = ""; next = 0; result = null;
+  d.stations_offered = known.filter(s => s.available).map(s => s.slot);   // kept with the choice (init)
   const r = await call("start", d);
-  if (!r.ok) { alert(r.error || "Не удалось начать."); return; }
+  if (!r.ok) { alert(r.error || t("no_start")); return; }
   running = true;
   $("go").disabled = true; $("stop").style.display = "";
 }
 async function init() {
+  // the language: the choice kept by the RU | EN switch, else the system's (init system_lang: Russian system ->
+  // ru, anything else -> en, the same as the builder's console); the browser's only until that answer comes
+  lang = (navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en";
   const r = await call("init");
+  const first = r.lang || r.system_lang;
+  if (first === "ru" || first === "en") lang = first;
   const s = r.settings || {};
   for (const f of FIELDS) if (s[f]) $(f).value = s[f];
   if (!$("out").value) $("out").value = r.default_out;
   if (r.launcher) launcher = r.launcher;
-  if (r.reveal_label) $("reveal").textContent = r.reveal_label;
+  osName = r.os || "";
+  tag = r.tag || "";
+  noMusicTools = !r.has_music_tools;
+  embedded = r.embedded_stations || [];
+  appWindow = !!r.app_window;
+  if (r.mod_page) $("mod-link").href = r.mod_page;
+  drawTexts();
   if (r.pickers === false) manualPaths();
+  // a window without tabs (--window): the builder opens the link in the default browser; else an ordinary new tab
+  $("mod-link").onclick = e => {
+    if (!appWindow) return;
+    e.preventDefault();
+    call("open_mod_page").then(a => { if (!a || !a.ok) window.open($("mod-link").href, "_blank", "noopener"); })
+      .catch(() => window.open($("mod-link").href, "_blank", "noopener"));
+  };
   $("test").checked = !!s.test;
   $("starter_save").checked = !!s.starter_save;
-  if (Array.isArray(s.stations)) { chosen = {}; chosen.__saved = s.stations; }
-  $("tag").textContent = "Версия сборщика: " + r.tag + ".";
-  if (!r.has_music_tools)
-    $("st-iso").textContent = "В этой копии сборщика нет программ для музыки (ffmpeg, dspenc): образ PSP и мод использовать не получится.";
   await describe();
-  if (chosen && chosen.__saved) {
-    const saved = new Set(chosen.__saved);
-    for (const s of known) chosen[s.slot] = saved.has(s.slot);
-    delete chosen.__saved;
+  if (Array.isArray(s.stations)) {
+    // the kept choice holds only for stations that were offered when it was made (stations_offered); one that
+    // was not there then (no pack, no mod folder) gets its default.  Settings without that list (older): a
+    // station absent from the kept list gets its default too
+    const saved = new Set(s.stations), offered = Array.isArray(s.stations_offered) ? new Set(s.stations_offered) : saved;
+    for (const k of known) chosen[k.slot] = offered.has(k.slot) ? saved.has(k.slot) : k["default"];
     drawStations();
   }
   for (const b of document.querySelectorAll("button[data-pick]")) b.onclick = () => pick(b.dataset.pick);
   for (const f of FIELDS) $(f).onchange = describe;
+  $("lang-ru").onclick = () => setLang("ru");
+  $("lang-en").onclick = () => setLang("en");
   $("go").onclick = start;
   $("stop").onclick = () => call("cancel");
   $("reveal").onclick = () => result && call("reveal", {path: result.cia});
   timer = setInterval(poll, 1000);
 }
+// the window (or tab) is closed: tell the builder, it stops a few seconds later unless a reload asks again
+addEventListener("pagehide", () => navigator.sendBeacon(API + "bye", "{}"));
+// a hidden page's timer is slowed down by the browser: ask at once when it is shown again
+document.addEventListener("visibilitychange", () => { if (!document.hidden && timer) poll(); });
 init();
 </script>
 </body>

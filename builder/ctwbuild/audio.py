@@ -21,6 +21,8 @@ from . import iso as isomod, no_window
 WAD_DIR = "PSP_GAME/USRDIR/WAD"
 NAME_MAX = 23                      # music.c: char xs_name[..][24]
 CTWA_HEAD = 64                     # generous: the header of a .ctwa is smaller than this
+# where the radio mod (the 'mod' stations' source) is published: both windows link to it
+MOD_PAGE = "https://libertycity.net/files/gta-chinatown-wars/226884-radiostations-from-gta-4-eflc.html"
 
 
 class AudioError(Exception):
@@ -136,8 +138,9 @@ class Job:
 
 
 def plan(profile, img=None, mod=None, slots=None):
-    """the jobs for the given sources.  slots: the extra stations wanted (None = every 'default' station whose
-    source is given).  Returns (jobs, notes): notes name wanted stations that cannot be made."""
+    """the jobs for the given sources.  mod: the mod folder, or its files as {NAME: Path} (build.mod_sources: the
+    user's folder and the embedded stations together).  slots: the extra stations wanted (None = every 'default'
+    station whose source is given).  Returns (jobs, notes): notes name wanted stations that cannot be made."""
     a = profile["audio"]
     jobs, notes = [], []
     cat = catalog(profile)
@@ -155,7 +158,7 @@ def plan(profile, img=None, mod=None, slots=None):
                 jobs.append(j)
             else:
                 notes.append(("missing_iso", name))
-    mfiles = mod_files(mod) if mod else {}
+    mfiles = mod if isinstance(mod, dict) else mod_files(mod) if mod else {}
     for s in cat:
         wanted = s["default"] if slots is None else s["slot"] in slots
         if not wanted:

@@ -28,7 +28,7 @@
                                            .bnr is private); --keep: also the CGFX, WAV, PNG previews; --optional:
                                            without bannertool remove OUT and succeed (the CIA then has no banner)
     ctw.py build --nds F [--iso F] [--mod DIR] [--stations 30,31,..] [--dsp F] [--test] [--starter-save]
-                 --out DIR [--tag TAG] [--keep-work] [--jobs N] [--emu-elf ELF]
+                 --out DIR [--tag TAG] [--keep-work] [--jobs N] [--emu-elf ELF] [--lang ru|en]
                                            the whole builder (ctwbuild/build.py; the window builder/app/ runs the
                                            same): the user's .nds (any accepted form), optionally the PSP .iso /
                                            .cso (music, PSP stations a30..a35) and the radio mod folder (stations
@@ -42,10 +42,24 @@
                                            (--kind full is accepted, small refused).  --emu-elf (dev only, not in
                                            the app): pack that ELF (game/port3ds/ctw-port-emu.elf) with the emulator
                                            title id 0xC7A34, data end 0x07001000, name ...-emu.cia, for Azahar.
-                                           Messages are Russian (for the user).  Needs no devkitARM.
-    ctw.py stations [--iso F] [--mod DIR]  the extra stations the builder knows, and which of them the given
+                                           Messages for the user are Russian, with --lang en English
+                                           (ctwbuild/i18n.py).  Needs no devkitARM.
+    ctw.py stations [--iso F] [--mod DIR] [--lang ru|en]
+                                           the extra stations the builder knows, and which of them the given
                                            sources offer (slot, name, source, size)
-    ctw.py bundle OUT [--tag TAG] [--platform mac|win|linux] [--public] [--tools DIR]
+    ctw.py stations-pack OUT.tar           dev only: the embedded stations pack (ctwbuild/stationpack.py) - the
+                                           seven base mod stations a36..a42 (.at3, sha1-checked against the
+                                           private profiles/mod.local.json) + index.json as a plain tar, and its
+                                           SHA-256.  Third-party music: never committed, never exported
+    ctw.py stations-pack --check DIR_OR_TAR
+                                           is that a whole, well-formed pack (the files against the pack's own
+                                           index.json: size, SHA-1, an .AT3 header; the index as the builder
+                                           writes it; the slots 36..42 and nothing else)?  It does not know the
+                                           mod's bytes: the content is pinned by mod.local.json when the pack
+                                           is made and by the release build's SHA-256.  The release build runs
+                                           it on the folder inside a finished package
+    ctw.py bundle OUT [--tag TAG] [--platform mac|win|linux] [--public] [--tools DIR] [--launcher FILE]
+                      [--stations-pack DIR_OR_TAR]
                                            the release folder (ctwbuild/bundle.py): the builder, its window, our
                                            ELF, recipe, rsf, icons, the tools and the launcher of that platform
                                            (default: this system; tools of another platform from --tools DIR) in
@@ -54,22 +68,38 @@
                                            --public: a folder to give away - never rom_delta.bin, the starter
                                            save, mod audio or the working note BUILDER_RU.md; tools from --tools
                                            only (never the project's own), a GPL ffmpeg is left out; this
-                                           computer's paths inside it are reported
+                                           computer's paths inside it are reported.  --stations-pack (with
+                                           --public, win / linux): the pack goes to files/stations after
+                                           stations-pack --check's test - the one mod audio a public folder
+                                           may carry, only while the repository is private
     ctw.py selfcheck                       the builder's tools tried without a ROM (ctwbuild/selfcheck.py): makerom,
                                            bannertool, dspenc found (ffmpeg optional: is it there, does it decode
                                            ATRAC3+), an SMDH made, a tiny CIA made from our ELF and its exheader
                                            checked, dspenc's output for a fixed signal against a pinned SHA-256
     ctw.py api                             the Mac app's engine (ctwbuild/api.py): one JSON request on stdin
                                            ({"cmd": "env" | "describe" | "build", ...}), JSON Lines on stdout
-    ctw.py app OUT [--tag TAG] [--stations default|all|none] [--mod DIR] [--zip]
+    ctw.py app OUT [--tag TAG] [--stations default|all|none] [--mod DIR] [--zip] [--dmg]
                                            the Mac app (ctwbuild/macapp.py): OUT/CTW Builder.app (SwiftUI window,
                                            builder/macapp/*.swift; the engine, our ELF, the tools, the radio mod's
                                            .at3 files of the chosen stations, sha1-checked against the private
                                            profiles/mod.local.json - without that file only --stations none)
-                                           + ПРОЧТИ.txt, BUILDER_RU.md; --zip: also OUT/CTW-Builder-TAG.zip.
-                                           Needs macOS with the Command Line Tools, game/port3ds/ctw-port.elf and
-                                           tools/ctr/makerom + bannertool.  Private like the release folder
-                                           (rom_delta.bin, GPL ffmpeg, the third-party mod audio)
+                                           + ПРОЧТИ.txt, BUILDER_RU.md; --zip: also OUT/CTW-Builder-TAG.zip;
+                                           --dmg: also OUT/CTW-Builder-TAG-mac.dmg (the app + a link to the
+                                           Applications folder).  The finished app is signed ad-hoc and its
+                                           --selftest is run.  Needs macOS with the Command Line Tools,
+                                           game/port3ds/ctw-port.elf and tools/ctr/makerom + bannertool.  Private
+                                           like the release folder (rom_delta.bin, GPL ffmpeg, the mod audio)
+    ctw.py app OUT --public --tools DIR --python DIR [--licenses DIR] [--tag TAG] [--zip] [--dmg]
+                   [--stations-pack DIR_OR_TAR]
+                                           the Mac app to give away: no rom_delta.bin, no starter save, no mod
+                                           audio (--mod and --stations other than none are refused) except the
+                                           stations pack of --stations-pack (-> Contents/Resources/stations); the
+                                           four tools from --tools only (arm64, a GPL / nonfree / version3 ffmpeg
+                                           is refused), a relocatable CPython tree from --python inside the app
+                                           (Contents/Resources/python), licence texts from --licenses; OUT gets
+                                           the app (+ dmg / zip) only.  Fails when a private file or a path
+                                           of this computer would be inside, or when the app's --selftest did not
+                                           run on the bundled Python
 Exit code 0 = ok, 1 = a check failed (the message says which)."""
 import hashlib
 import struct
@@ -202,40 +232,61 @@ def main(argv):
     if argv and argv[0] == "build":
         o, pos = opts(argv[1:], {"nds": "", "iso": "", "mod": "", "stations": "", "dsp": "", "kind": "", "out": "",
                                  "tag": "", "jobs": "", "keep-work": None, "test": None, "emu-elf": "",
-                                 "starter-save": None})
+                                 "starter-save": None, "lang": ""})
         if not pos and "nds" in o and "out" in o:
             return build_cmd(o)
     if argv and argv[0] == "stations":
-        o, pos = opts(argv[1:], {"iso": "", "mod": ""})
+        o, pos = opts(argv[1:], {"iso": "", "mod": "", "lang": ""})
         if not pos:
             return stations_cmd(o)
     if argv == ["api"]:
         from ctwbuild import api
         return api.main()
     if argv and argv[0] == "app":
-        o, pos = opts(argv[1:], {"tag": "", "stations": "", "mod": "", "zip": None})
-        if len(pos) == 1 and o.get("stations", "default") in ("default", "all", "none"):
-            from ctwbuild import macapp
-            try:
-                for line in macapp.make(pos[0], tag=o.get("tag"), stations=o.get("stations", "default"),
-                                        mod=o.get("mod"), zip_it=o.get("zip", False)):
-                    print(line)
-            except macapp.AppError as e:
-                print(f"FAILED: {e}")
-                return 1
-            return 0
+        o, pos = opts(argv[1:], {"tag": "", "stations": "", "mod": "", "zip": None, "public": None, "tools": "",
+                                 "python": "", "licenses": "", "dmg": None, "stations-pack": ""})
+        unknown = [a for a in pos if a.startswith("--")]
+        if unknown:
+            print(f"FAILED: app: unknown option {' '.join(unknown)} (known: --tag --stations --mod --zip --dmg "
+                  f"--public --tools --python --licenses --stations-pack)")
+            return 1
+        if len(pos) != 1:
+            print(f"FAILED: app: want one output folder, got {len(pos)} ({' '.join(pos) or 'none'})")
+            return 1
+        if o.get("stations", "none") not in ("default", "all", "none"):
+            print(f"FAILED: app: --stations {o['stations']}: want default, all or none")
+            return 1
+        from ctwbuild import macapp
+        try:
+            for line in macapp.make(pos[0], tag=o.get("tag"), stations=o.get("stations"), mod=o.get("mod"),
+                                    zip_it=o.get("zip", False), public=o.get("public", False),
+                                    tools_dir=o.get("tools"), python_dir=o.get("python"),
+                                    licenses_dir=o.get("licenses"), dmg=o.get("dmg", False),
+                                    stations_pack=o.get("stations-pack")):
+                print(line)
+        except macapp.AppError as e:
+            print(f"FAILED: {e}")
+            return 1
+        return 0
     if argv and argv[0] == "bundle":
-        o, pos = opts(argv[1:], {"tag": "", "platform": "", "tools": "", "public": None})
+        o, pos = opts(argv[1:], {"tag": "", "platform": "", "tools": "", "public": None, "launcher": "",
+                                 "stations-pack": ""})
         if len(pos) == 1:
             from ctwbuild import bundle
             try:
                 for line in bundle.make(pos[0], tag=o.get("tag"), platform=o.get("platform"),
-                                        public=o.get("public", False), tools_dir=o.get("tools")):
+                                        public=o.get("public", False), tools_dir=o.get("tools"),
+                                        launcher_exe=o.get("launcher"),
+                                        stations_pack=o.get("stations-pack")):
                     print(line)
             except bundle.BundleError as e:
                 print(f"FAILED: {e}")
                 return 1
             return 0
+    if len(argv) == 2 and argv[0] == "stations-pack" and not argv[1].startswith("--"):
+        return stations_pack_cmd(argv[1])
+    if len(argv) == 3 and argv[:2] == ["stations-pack", "--check"]:
+        return stations_pack_check(argv[2])
     if argv == ["selfcheck"]:
         from ctwbuild import selfcheck
         return selfcheck.main()
@@ -249,6 +300,9 @@ def build_cmd(o):
         stations = [int(s) for s in o["stations"].split(",") if s.strip()] if "stations" in o else None
     except ValueError:
         print("FAILED: --stations takes numbers, e.g. 30,31,36")
+        return 1
+    if o.get("lang", "ru") not in ("ru", "en"):
+        print("FAILED: --lang takes ru or en")
         return 1
     if o.get("kind", "full") != "full":
         print("FAILED: --kind small was removed (2026-12-05): the builder always makes one self-contained .cia; "
@@ -265,17 +319,21 @@ def build_cmd(o):
         build.run(build.Options(o["nds"], o["out"], iso=o.get("iso"), mod=o.get("mod"), stations=stations,
                                 dsp=o.get("dsp"), tag=o.get("tag"), emu_elf=o.get("emu-elf"),
                                 keep_work=o.get("keep-work", False), jobs=int(o["jobs"]) if "jobs" in o else None,
-                                test=o.get("test", False), starter_save=o.get("starter-save", False)),
+                                test=o.get("test", False), starter_save=o.get("starter-save", False),
+                                lang=o.get("lang")),
                   log=lambda s: print(s, flush=True), progress=progress)
     except build.BuildError as e:
-        print(f"FAILED: {e}")
+        print(f"FAILED: {e.text(o.get('lang'))}")
         return 1
     return 0
 
 
 def stations_cmd(o):
     from ctwbuild import build
-    d = build.describe(build.Options(None, None, iso=o.get("iso"), mod=o.get("mod")))
+    if o.get("lang", "ru") not in ("ru", "en"):
+        print("FAILED: --lang takes ru or en")
+        return 1
+    d = build.describe(build.Options(None, None, iso=o.get("iso"), mod=o.get("mod"), lang=o.get("lang")))
     for key in ("iso", "mod"):
         if d[key]:
             print(f"{key}: {d[key]['text']}")
@@ -286,6 +344,41 @@ def stations_cmd(o):
         print(f"a{s['slot']}  {s['name']:<16} {s['source']:<4} {s['file']:<9} {have}  "
               f"{'' if s['default'] else 'optional, off by default'}")
     return 0 if all(not d[k] or d[k]["ok"] for k in ("iso", "mod")) else 1
+
+
+def stations_pack_cmd(out):
+    from ctwbuild import macapp, stationpack
+    try:
+        files = macapp.station_files("default")
+        sha, index = stationpack.write_tar(out, files)
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:          # the file as written: unpacked and checked again
+            if stationpack.check(stationpack.unpack(out, tmp)) != index:
+                raise stationpack.PackError(f"{out}: read back, its index differs")
+    except (macapp.AppError, stationpack.PackError) as e:
+        print(f"FAILED: {e}")
+        return 1
+    print(f"stations pack -> {out} ({Path(out).stat().st_size:,} bytes): "
+          + ", ".join(f"a{i['slot']} {i['name']}" for i in index))
+    print("  THIRD-PARTY music (the radio mod): never commit it, never put it into the export; it goes into "
+          "packages with --stations-pack only")
+    print(f"  SHA-256 {sha}")
+    return 0
+
+
+def stations_pack_check(path):
+    import tempfile
+    from ctwbuild import stationpack
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            index = stationpack.check(stationpack.source(path, Path(tmp) / "pack"))
+    except stationpack.PackError as e:
+        print(f"FAILED: {e}")
+        return 1
+    print(f"stations pack ok: {path}: " + ", ".join(f"a{i['slot']} {i['name']}" for i in index)
+          + f" ({sum(i['bytes'] for i in index):,} bytes of .at3; whole and well-formed: sizes and SHA-1 as its own "
+          f"index.json says, .AT3 headers, nothing else in it; the music itself is not compared with the mod)")
+    return 0
 
 
 def logo_cmd(out, makerom, frames, png_dir):

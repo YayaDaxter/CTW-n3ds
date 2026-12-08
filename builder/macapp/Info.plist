@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Template of CTW Builder.app/Contents/Info.plist (ctwbuild/macapp.py fills @TAG@ and @BUILD@).
-     CFBundleDevelopmentRegion ru + ru.lproj: the system's own menu items and dialogs come in Russian. -->
+<!-- Template of CTW Builder.app/Contents/Info.plist (ctwbuild/macapp.py fills @TAG@, @BUILD@, @PUBLIC@: true in
+     an app made by "ctw.py app" with its public option, else false; @COPYRIGHT@: the line for that kind of app).
+     CFBundleDevelopmentRegion en + en.lproj and ru.lproj (macapp.py writes both): the system's own menu items and
+     dialogs come in Russian on a Russian system, in English on any other; the window's texts have their own
+     RU | EN switch (Strings.swift).  @COPYRIGHT@ here is the English line, ru.lproj carries the Russian one. -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
@@ -25,9 +28,10 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>ru</string>
+	<string>en</string>
 	<key>CFBundleLocalizations</key>
 	<array>
+		<string>en</string>
 		<string>ru</string>
 	</array>
 	<key>LSMinimumSystemVersion</key>
@@ -42,7 +46,9 @@
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>CTWBuilderPublic</key>
+	<@PUBLIC@/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Только для личного использования. Не выкладывать и не передавать.</string>
+	<string>@COPYRIGHT@</string>
 </dict>
 </plist>

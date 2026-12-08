@@ -11,7 +11,8 @@
     iso.py     PSP disc image (.iso / .cso) reader without mounting
     audio.py   PSP .AT3 / radio mod -> aNN.ctwa (ffmpeg + dspenc), fixed station slots, cache, stations.txt
     icons.py   station icons (kept badges or a grey number plate)
-    build.py   the whole builder in one call (ctw.py build, the window builder/app/); Russian messages
+    build.py   the whole builder in one call (ctw.py build, the window builder/app/)
+    i18n.py    the builder's texts in "ru" and "en": tr(), the table, station genres, the system's language
     bundle.py  the standalone release folder (ctw.py bundle)
     api.py     ctw.py api: JSON Lines engine for the Mac app (env / describe / build, cancel)
     macapp.py  ctw.py app: the Mac app "CTW Builder.app" (SwiftUI window builder/macapp/, engine, tools, stations)

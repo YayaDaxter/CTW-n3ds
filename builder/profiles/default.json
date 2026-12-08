@@ -78,13 +78,14 @@
       ],
       "mod_order": ["RADIO1", "RADIO2", "RADIO3", "RADIO4", "RADIO5", "ANVIL", "CHINESE", "DFA", "KHALIL", "TORTOISE", "TOTH"],
       "mod_skip": ["ANVIL", "CHINESE", "KHALIL", "TORTOISE"],
-      "mod_skip_why": "the four skipped mod files are other GTA IV stations (3.5 / 2.4 / 2.9 / 5.4 hours; the mod only reuses the PSP file names ANVIL, CHINESE, KHALIL, TORTOISE): left out of the default set for their size, offered by the builder as optional_stations below (docs/RADIO.md)",
+      "mod_skip_why": "the four skipped mod files are four more GTA IV / EFLC stations (3.5 / 2.4 / 2.9 / 5.4 hours; the mod only reuses the PSP file names ANVIL, CHINESE, KHALIL, TORTOISE for them): left out of the default set for their size, offered by the builder as optional_stations below (docs/RADIO.md)",
       "optional_stations": [
-        {"slot": 43, "source": "mod", "file": "ANVIL",    "name": "MOD ANVIL",    "genre": "GTA IV station, 3 h 29 min (not identified)"},
-        {"slot": 44, "source": "mod", "file": "CHINESE",  "name": "MOD CHINESE",  "genre": "GTA IV station, 2 h 23 min (not identified)"},
-        {"slot": 45, "source": "mod", "file": "KHALIL",   "name": "MOD KHALIL",   "genre": "GTA IV station, 2 h 55 min (not identified)"},
-        {"slot": 46, "source": "mod", "file": "TORTOISE", "name": "MOD TORTOISE", "genre": "GTA IV station, 5 h 27 min (not identified)"}
+        {"slot": 43, "source": "mod", "file": "ANVIL",    "name": "RADIO BROKER",       "genre": "indie / alternative rock (GTA IV)", "length": "3 h 29 min"},
+        {"slot": 44, "source": "mod", "file": "CHINESE",  "name": "VICE CITY FM",       "genre": "80s pop (EFLC)",                    "length": "2 h 23 min"},
+        {"slot": 45, "source": "mod", "file": "KHALIL",   "name": "K109 THE STUDIO",    "genre": "disco (EFLC)",                      "length": "2 h 55 min"},
+        {"slot": 46, "source": "mod", "file": "TORTOISE", "name": "LIBERTY ROCK RADIO", "genre": "classic rock (GTA IV)",             "length": "5 h 27 min"}
       ],
+      "note_names": "43..46: named by the project owner on 2026-12-08 by listening (tracks recognised with Shazam); 'length' is the running time of the mod's file, a note only (the builder reads the time from the file)",
       "note_optional": "builder only (ctwbuild/audio.py catalog): off unless chosen; fixed slots 43..46, icons builder/data/icons/icon43..46.bin; the port's car rule for a station no group names (carradio.h) puts them into the type groups and the no-group rule",
       "current_prefix": "GTA4 "
     },

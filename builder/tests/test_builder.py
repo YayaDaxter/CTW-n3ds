@@ -7,8 +7,10 @@ without them.  The other systems' branches (Windows, Linux) are in test_portable
     python3 -I builder/tests/test_builder.py
 
 Nothing private is written outside a temporary folder."""
+import hashlib
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -21,13 +23,38 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "builder"))
-from ctwbuild import audio, build, bundle, cia, icons, iso, macapp   # noqa: E402
+from ctwbuild import audio, build, bundle, cia, icons, iso, macapp, stationpack   # noqa: E402
 
 SEC = 2048
 PROFILE = audio.load_profile(ROOT / "builder" / "profiles" / "default.json")
 # build.run refuses to start without our ELF and makerom / bannertool (a checkout without them, the CI): the
 # tests of what a started build does skip then
 BUILDER_COMPLETE = all(Path(build.resources()[k]).is_file() for k in ("elf", "makerom", "bannertool"))
+
+
+def swift_rows():
+    """the Mac window's text table (builder/macapp/Strings.swift): {key: (Russian, English)}; a row is
+    Row("key", "ru" + "...", "en" + "...")"""
+    text = (ROOT / "builder" / "macapp" / "Strings.swift").read_text(encoding="utf-8")
+    text = text[text.index("static let rows: [Row] = ["):]
+    rows = {}
+    for m in re.finditer(r'\bRow\(', text):
+        parts, cur, pos = [], "", m.end()
+        while True:
+            t = re.compile(r'\s*(?:"((?:[^"\\]|\\.)*)"|([+,)]))').match(text, pos)
+            assert t, text[pos:pos + 60]
+            pos = t.end()
+            if t.group(2) is None:
+                assert "\\" not in t.group(1), t.group(1)      # no escapes in the table: the text is read as it is
+                cur += t.group(1)
+            elif t.group(2) != "+":
+                parts.append(cur)
+                cur = ""
+                if t.group(2) == ")":
+                    break
+        assert len(parts) == 3 and parts[0] not in rows, parts
+        rows[parts[0]] = (parts[1], parts[2])
+    return rows
 
 
 def at3(samples, rate=44100, ch=2, delay=368, size=None):
@@ -208,7 +235,12 @@ class Slots(unittest.TestCase):
         cat = audio.catalog(PROFILE)
         self.assertEqual([s["slot"] for s in cat], list(range(30, 47)))
         self.assertEqual([s["slot"] for s in cat if not s["default"]], [43, 44, 45, 46])
-        self.assertEqual({s["slot"]: s["name"] for s in cat}[38], "VLADIVOSTOK FM")
+        names = {s["slot"]: s["name"] for s in cat}
+        self.assertEqual(names[38], "VLADIVOSTOK FM")
+        self.assertEqual([names[n] for n in (43, 44, 45, 46)],          # named by the owner, 2026-12-08
+                         ["RADIO BROKER", "VICE CITY FM", "K109 THE STUDIO", "LIBERTY ROCK RADIO"])
+        self.assertEqual([s["file"] for s in cat if not s["default"]], ["ANVIL", "CHINESE", "KHALIL", "TORTOISE"])
+        self.assertFalse([s for s in cat if "not identified" in s["genre"] or s["name"].startswith("MOD ")])
         for s in cat:
             self.assertLessEqual(len(s["name"]), audio.NAME_MAX)
 
@@ -222,9 +254,9 @@ class Slots(unittest.TestCase):
             self.assertEqual({n[0] for n in notes}, {"missing_mod"})
             jobs, notes = audio.plan(PROFILE, None, d, [42, 43])
             self.assertEqual([(j.slot, j.station, j.rate) for j in jobs],
-                             [(42, "JNR", 22050), (43, "MOD ANVIL", 22050)])
+                             [(42, "JNR", 22050), (43, "RADIO BROKER", 22050)])
             self.assertEqual(notes, [])
-            self.assertEqual(audio.stations_txt(jobs), "42 JNR\n43 MOD ANVIL\n")
+            self.assertEqual(audio.stations_txt(jobs), "42 JNR\n43 RADIO BROKER\n")
             _jobs, notes = audio.plan(PROFILE, None, d, [30, 99])
             self.assertEqual(sorted(n[0] for n in notes), ["needs_iso", "unknown_slot"])
 
@@ -260,14 +292,33 @@ class Icons(unittest.TestCase):
         self.assertNotEqual(icons.default_icon(44), d)
 
     def test_kept_icons(self):
+        """every station of the catalog has its own badge file of the port's format (never skipped: the icons are
+        part of every copy of the builder), and the folder holds no badge of a station the catalog lacks"""
         folder = ROOT / "builder" / "data" / "icons"
-        if not folder.is_dir():
-            self.skipTest("builder/data/icons not here")
-        for s in audio.catalog(PROFILE):
+        cat = audio.catalog(PROFILE)
+        for s in cat:
+            p = folder / f"icon{s['slot']:02d}.bin"
+            self.assertTrue(p.is_file(), f"a{s['slot']} {s['name']}: {p.name} is missing")
+            raw = p.read_bytes()
+            self.assertEqual(raw[:4], b"CTWI", p.name)
+            self.assertEqual(struct.unpack_from("<2H", raw, 4), (icons.W, icons.H), p.name)
+            self.assertEqual(len(raw), 8 + 4 * icons.W * icons.H, p.name)
+            self.assertTrue(any(raw[8 + 3::4]), p.name)                   # something is drawn
             data, kind = icons.icon_for(s["slot"], folder)
-            self.assertEqual(kind, "ours", s["slot"])
-            self.assertTrue(icons.valid(data))
+            self.assertEqual((kind, data), ("ours", raw), s["slot"])
+        self.assertEqual(len({(folder / f"icon{s['slot']:02d}.bin").read_bytes() for s in cat}), len(cat))
+        self.assertEqual(sorted(p.name for p in folder.iterdir() if p.name != ".DS_Store"),
+                         [f"icon{s['slot']:02d}.bin" for s in cat])
         self.assertEqual(icons.icon_for(49, folder)[1], "default")
+
+    def test_badge_script_knows_every_station(self):
+        """tools/audio/make_station_icons.py has a label for each catalog station (read as text: it needs Pillow)"""
+        src = (ROOT / "tools" / "audio" / "make_station_icons.py").read_text(encoding="utf-8")
+        table = src[src.index("STATIONS = {"):src.index("# plate colours for stations added")]
+        for s in audio.catalog(PROFILE):
+            self.assertRegex(table, rf"\n    {s['slot']}: \('[A-Z0-9 -]{{1,8}}', \(\d+, \d+, \d+\)\),", s["slot"])
+        for label in ("'BROKER'", "'VICE FM'", "'K109'", "'LIB ROCK'"):
+            self.assertIn(label, table)
 
 
 class Refusals(unittest.TestCase):
@@ -319,7 +370,8 @@ class Seeds(unittest.TestCase):
             p = Path(d) / "romhot_seed.bin"
             got, note = build.load_hot_seed({"hot_seed": p})               # missing: no error, a note
             self.assertIsNone(got)
-            self.assertIn("romhot_seed.bin", note)
+            self.assertIn("romhot_seed.bin", str(note))                     # an i18n.Msg: said in the log's language
+            self.assertIn("romhot_seed.bin", note.tr("en"))
             p.write_bytes(b"CTWH" + bytes(100))                             # wrong: no error, a note
             got, note = build.load_hot_seed({"hot_seed": p})
             self.assertIsNone(got)
@@ -632,6 +684,8 @@ class Api(unittest.TestCase):
         self.assertIn(e["machine"], ("arm64", "x86_64"))
         self.assertEqual(e["default_out"], build.default_out())
         self.assertEqual(e["embedded_stations"], [])              # the project carries no stations folder
+        self.assertFalse(e["public"])                             # no bundle.json in the project
+        self.assertEqual(e["encrypted_ok"], build.encrypted_ok())
 
     def test_describe(self):
         rc, lines = api({"cmd": "describe"})
@@ -675,6 +729,559 @@ class AppStations(unittest.TestCase):
                 (Path(d) / p.name).write_bytes(b"not the mod")
             with self.assertRaises(macapp.AppError):
                 macapp.station_files("default", mod=d)
+
+
+def fake_pack(folder, slots=stationpack.SLOTS):
+    """a stations pack of stand-in files (RIFF headers shaped like .AT3) in the new folder; returns its index"""
+    import hashlib
+    folder = Path(folder)
+    folder.mkdir(parents=True)
+    cat = {s["slot"]: s for s in audio.catalog(PROFILE)}
+    index = []
+    for n, slot in enumerate(slots):
+        data = at3(22050 * (60 + n), rate=44100, ch=1, size=4096 + n)
+        p = folder / (cat[slot]["file"] + ".at3")
+        p.write_bytes(data)
+        index.append(stationpack.entry(cat[slot], p, len(data), hashlib.sha1(data).hexdigest()))
+    (folder / stationpack.INDEX).write_text(stationpack.index_text(index), encoding="utf-8")
+    return index
+
+
+class StationsPack(unittest.TestCase):
+    """the embedded stations pack (ctwbuild/stationpack.py): what a pack must be, the tar, the engine's view"""
+
+    def test_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            pack = Path(d) / "stations"
+            index = fake_pack(pack)
+            self.assertEqual(stationpack.check(pack), index)
+            self.assertEqual([i["slot"] for i in index], [36, 37, 38, 39, 40, 41, 42])
+            self.assertEqual(sorted(stationpack.listed(pack)),
+                             ["DFA.at3", "RADIO1.at3", "RADIO2.at3", "RADIO3.at3", "RADIO4.at3", "RADIO5.at3",
+                              "TOTH.at3"])
+            self.assertEqual(stationpack.source(d, Path(d) / "tmp"), pack)        # the folder that holds stations/
+            self.assertEqual(stationpack.source(pack, Path(d) / "tmp"), pack)
+
+    def test_refused(self):
+        def broken(change, why):
+            with tempfile.TemporaryDirectory() as d:
+                pack = Path(d) / "stations"
+                fake_pack(pack)
+                change(pack)
+                with self.assertRaisesRegex(stationpack.PackError, why):
+                    stationpack.check(pack)
+
+        broken(lambda p: (p / "ANVIL.at3").write_bytes(b"x"), "holds more than the pack")       # an unlisted station
+        broken(lambda p: (p / "notes.txt").write_bytes(b"x"), "holds more than the pack")
+        broken(lambda p: (p / "sub").mkdir(), "holds more than the pack")
+        broken(lambda p: (p / "RADIO1.at3").write_bytes(b"y" * (p / "RADIO1.at3").stat().st_size), "SHA-1 differs")
+        broken(lambda p: (p / "RADIO2.at3").write_bytes(b"short"), "index.json says")
+        broken(lambda p: (p / "TOTH.at3").unlink(), "missing or not a plain file")
+        broken(lambda p: (p / "index.json").unlink(), "not a stations pack")
+        broken(lambda p: (p / "index.json").write_text("{}", encoding="utf-8"), "not a 'ctw-builder-stations' file")
+
+        def link(p):
+            (p / "DFA.at3").rename(p.parent / "DFA.at3")
+            os.symlink(p.parent / "DFA.at3", p / "DFA.at3")
+        if os.name == "posix":
+            broken(link, "not a plain file")
+        with tempfile.TemporaryDirectory() as d:                 # too few, and one of the four long stations
+            fake_pack(Path(d) / "few", slots=(36, 37))
+            with self.assertRaisesRegex(stationpack.PackError, "exactly"):
+                stationpack.check(Path(d) / "few")
+            fake_pack(Path(d) / "long", slots=(36, 37, 38, 39, 40, 41, 43))
+            with self.assertRaisesRegex(stationpack.PackError, "exactly"):
+                stationpack.check(Path(d) / "long")
+            fake_pack(Path(d) / "more", slots=(36, 37, 38, 39, 40, 41, 42, 43))
+            with self.assertRaisesRegex(stationpack.PackError, "exactly"):
+                stationpack.check(Path(d) / "more")
+
+            def renamed(index):                                  # a36 listed under another station's file name
+                index[0]["file"] = "ANVIL.at3"
+            pack = Path(d) / "renamed"
+            index = fake_pack(pack)
+            renamed(index)
+            (pack / "RADIO1.at3").rename(pack / "ANVIL.at3")
+            (pack / "index.json").write_text(stationpack.index_text(index), encoding="utf-8")
+            with self.assertRaisesRegex(stationpack.PackError, "not that station's file"):
+                stationpack.check(pack)
+
+        # the index agrees with itself, but a file is no .AT3, or the index is not the builder's own text
+        def relist(p, change):
+            index = stationpack.read_index(p)
+            change(index)
+            (p / "index.json").write_text(stationpack.index_text(index), encoding="utf-8")
+
+        def not_audio(p):
+            data = b"\x01" * 25000
+            (p / "RADIO1.at3").write_bytes(data)
+            relist(p, lambda index: next(i for i in index if i["file"] == "RADIO1.at3").update(
+                bytes=len(data), sha1=hashlib.sha1(data).hexdigest()))
+
+        def no_length(p):
+            data = at3(0, rate=44100, ch=1, size=4096)
+            (p / "DFA.at3").write_bytes(data)
+            relist(p, lambda index: next(i for i in index if i["file"] == "DFA.at3").update(
+                bytes=len(data), sha1=hashlib.sha1(data).hexdigest()))
+
+        def top_key(p):
+            d = json.loads((p / "index.json").read_text(encoding="utf-8"))
+            d["more"] = "x" * 100
+            (p / "index.json").write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        broken(not_audio, "not an .AT3")
+        broken(no_length, "without a length")
+        broken(top_key, "not the index the builder writes")
+        broken(lambda p: relist(p, lambda index: index[2].update(extra=1)), "not the index the builder writes")
+        broken(lambda p: relist(p, lambda index: index[1].update(genre="polka")), "not the index the builder writes")
+        broken(lambda p: relist(p, lambda index: index[3].update(name="OTHER")), "not the index the builder writes")
+        broken(lambda p: relist(p, lambda index: index[4].update(seconds=1.0)), "not the index the builder writes")
+        broken(lambda p: relist(p, lambda index: index.reverse()), "not the index the builder writes")
+
+    def test_tar(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            index = fake_pack(d / "src")
+            cat = {s["slot"]: s for s in audio.catalog(PROFILE)}
+            files = [(cat[i["slot"]], d / "src" / i["file"], {"size": i["bytes"], "sha1": i["sha1"]}) for i in index]
+            sha, made = stationpack.write_tar(d / "a.tar", files)
+            self.assertEqual(made, index)
+            self.assertEqual(stationpack.write_tar(d / "b.tar", list(reversed(files)))[0], sha)   # the same bytes
+            with tarfile.open(d / "a.tar") as t:
+                self.assertEqual(t.getnames(), ["stations/index.json"] + sorted(f"stations/{i['file']}" for i in index))
+            out = stationpack.unpack(d / "a.tar", d / "un")
+            self.assertEqual(stationpack.check(out), index)
+            self.assertEqual((out / "index.json").read_bytes(), (d / "src" / "index.json").read_bytes())
+            self.assertEqual(stationpack.embed(d / "a.tar", d / "emb", d / "tmp"), index)
+            self.assertEqual(sorted(p.name for p in (d / "emb").iterdir()),
+                             sorted(["index.json"] + [i["file"] for i in index]))
+            with self.assertRaisesRegex(stationpack.PackError, "got"):
+                stationpack.write_tar(d / "c.tar", files[:3])
+
+            def bad_tar(name, fill):
+                with tarfile.open(d / name, "w") as t:
+                    fill(t)
+                with self.assertRaises(stationpack.PackError):
+                    stationpack.unpack(d / name, d / (name + ".out"))
+
+            def member(name, data=b"x", kind=None):
+                m = tarfile.TarInfo(name)
+                m.size = len(data)
+                if kind:
+                    m.type, m.linkname, m.size = kind, "/etc/hosts", 0
+                return m, __import__("io").BytesIO(data)
+            bad_tar("up.tar", lambda t: t.addfile(*member("stations/../evil.at3")))
+            bad_tar("abs.tar", lambda t: t.addfile(*member("/tmp/evil.at3")))
+            bad_tar("deep.tar", lambda t: t.addfile(*member("stations/sub/RADIO1.at3")))
+            bad_tar("other.tar", lambda t: t.addfile(*member("mods/RADIO1.at3")))
+            bad_tar("link.tar", lambda t: t.addfile(member("stations/RADIO1.at3", kind=tarfile.SYMTYPE)[0]))
+            bad_tar("many.tar", lambda t: [t.addfile(*member(f"stations/f{n}.at3")) for n in range(9)])
+            (d / "junk.tar").write_bytes(b"not a tar at all" * 100)
+            with self.assertRaises(stationpack.PackError):
+                stationpack.unpack(d / "junk.tar", d / "junk.out")
+            with self.assertRaisesRegex(stationpack.PackError, "no such folder or file"):
+                stationpack.source(d / "missing.tar", d / "t2")
+            self.assertFalse((d / "evil.at3").exists())
+
+    def test_private_left_accepts_the_pack_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            fake_pack(d / "files" / "stations")
+            hits = bundle.private_left(d)
+            self.assertIn("files/stations", hits)                         # without the pack being named: refused
+            self.assertIn("files/stations/RADIO1.at3", hits)
+            self.assertEqual(bundle.private_left(d, pack="files/stations"), [])
+            (d / "files" / "stations" / "ANVIL.at3").write_bytes(b"x")    # not in index.json
+            (d / "files" / "RADIO1.at3").write_bytes(b"x")                # the right name in the wrong place
+            (d / "stations").mkdir()                                      # a second stations folder
+            (d / "files" / "data").mkdir()
+            (d / "files" / "data" / "rom_delta.bin").write_bytes(b"x")
+            self.assertEqual(bundle.private_left(d, pack="files/stations"),
+                             ["files/RADIO1.at3", "files/data/rom_delta.bin", "files/stations/ANVIL.at3", "stations"])
+            (d / "files" / "stations" / "index.json").unlink()            # no index: nothing in it is accepted
+            self.assertIn("files/stations/RADIO1.at3", bundle.private_left(d, pack="files/stations"))
+
+    def test_engine_reports_them(self):
+        """describe / env with a stations folder in the copy: the seven are offered as embedded; the user's own
+        mod folder adds the long ones and its files win where both have one"""
+        real = build.resources
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            fake_pack(d / "stations")
+            build.resources = lambda: dict(real(), stations=d / "stations",
+                                           bundle={"public": True, "stations_pack": True})
+            try:
+                self.assertEqual(build.embedded_slots(), [36, 37, 38, 39, 40, 41, 42])
+                desc = build.describe(build.Options(None, None))
+                got = {s["slot"]: (s["available"], s["embedded"]) for s in desc["stations"] if s["source"] == "mod"}
+                self.assertEqual(got, {**{n: (True, True) for n in range(36, 43)},
+                                       **{n: (False, False) for n in range(43, 47)}})
+                self.assertTrue(desc["embedded"])
+                self.assertEqual(desc["embedded_stations"], [36, 37, 38, 39, 40, 41, 42])
+                self.assertIsNone(desc["mod"])
+                self.assertEqual(build.estimate(build.Options(None, None), desc)["stations"], list(range(36, 43)))
+                (d / "mod").mkdir()
+                for name in ("ANVIL", "RADIO1"):
+                    (d / "mod" / f"{name}.at3").write_bytes(at3(22050 * 600, rate=44100, ch=1))
+                opts = build.Options(None, None, mod=str(d / "mod"))
+                files, emb = build.mod_sources(opts)
+                self.assertEqual(files["RADIO1"], d / "mod" / "RADIO1.at3")          # the user's file wins
+                self.assertEqual(files["RADIO2"], d / "stations" / "RADIO2.at3")
+                self.assertEqual(sorted(emb), ["DFA", "RADIO2", "RADIO3", "RADIO4", "RADIO5", "TOTH"])
+                desc = build.describe(opts)
+                got = {s["slot"]: (s["available"], s["embedded"]) for s in desc["stations"] if s["source"] == "mod"}
+                self.assertEqual(got[36], (True, False))
+                self.assertEqual(got[37], (True, True))
+                self.assertEqual(got[43], (True, False))
+                self.assertEqual(got[44], (False, False))
+                self.assertEqual(desc["mod"]["text"], "Найдено файлов .at3: 2.")
+                jobs, notes = audio.plan(PROFILE, None, files, [36, 37, 43])
+                self.assertEqual([(j.slot, j.path) for j in jobs],
+                                 [(36, d / "mod" / "RADIO1.at3"), (37, d / "stations" / "RADIO2.at3"),
+                                  (43, d / "mod" / "ANVIL.at3")])
+                self.assertEqual(notes, [])
+                self.assertEqual(audio.plan(PROFILE, None, {}, [36])[1], [("needs_mod", "MASSIVE B")])
+            finally:
+                build.resources = real
+        self.assertEqual(build.embedded_slots(), [])                      # the project carries no stations folder
+
+    def test_app_refuses_a_pack_without_public(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(macapp.AppError, "--stations-pack is for --public only"):
+                macapp.make(Path(d) / "out", stations="none", stations_pack=d)
+            with self.assertRaisesRegex(macapp.AppError, "--stations-pack .*no such folder or file"):
+                macapp.make(Path(d) / "out", public=True, stations_pack=Path(d) / "missing.tar")
+            with self.assertRaisesRegex(macapp.AppError, "--mod is refused"):
+                macapp.make(Path(d) / "out", public=True, mod=d, stations_pack=d)
+            self.assertFalse((Path(d) / "out").exists())
+
+    def test_real_pack(self):
+        """the developer's own mod: the pack command's files are the private app's stations"""
+        m = macapp.mod_identity()
+        if not m or not (ROOT / m["dir"]).is_dir():
+            self.skipTest("profiles/mod.local.json or the mod folder is not here")
+        files = macapp.station_files("default")
+        self.assertEqual([s["slot"] for s, _p, _r in files], list(stationpack.SLOTS))
+        self.assertEqual(sorted(p.name for _s, p, _r in files),
+                         ["DFA.at3", "RADIO1.at3", "RADIO2.at3", "RADIO3.at3", "RADIO4.at3", "RADIO5.at3", "TOTH.at3"])
+
+    def test_never_published(self):
+        """the export refuses .at3, a stations folder and the pack by name; the windows link to the mod's page"""
+        sys.path.insert(0, str(ROOT / "tools"))
+        try:
+            import export_public
+        finally:
+            sys.path.pop(0)
+        self.assertIn("at3", export_public.DENY_EXT)
+        self.assertIn("stations", export_public.DENY_DIRS)
+        self.assertIn("stations-pack*", export_public.DENY_NAMES)
+        allow = (ROOT / "builder" / "release_allowlist.txt").read_text(encoding="utf-8")
+        self.assertNotRegex(allow, r"(?m)^!?[^#\n]*(\.at3|\.tar|stations/)")
+        self.assertTrue(audio.MOD_PAGE.startswith("https://libertycity.net/files/gta-chinatown-wars/226884-"))
+        eng = (ROOT / "builder" / "macapp" / "Engine.swift").read_text(encoding="utf-8")
+        self.assertIn(f'static let modPage = "{audio.MOD_PAGE}"', eng)
+        self.assertIn('flag(e["stations_pack"])', eng)                    # the public selftest takes the pack only
+        view = (ROOT / "builder" / "macapp" / "ContentView.swift").read_text(encoding="utf-8")
+        self.assertIn("NSWorkspace.shared.open", view)
+        self.assertIn('Text(L.t("modlink.button"))', view)
+        box = view[view.index("var stationsBox"):view.index("var modLink")]
+        self.assertIn("modLink", box)
+        self.assertIn('L.t("st.long")', view)
+        rows = swift_rows()
+        self.assertEqual(rows["modlink.button"][0], "страница мода")
+        self.assertEqual(rows["st.long"][0], "очень длинная, обычно выключена")
+        page = (ROOT / "builder" / "app" / "page.html").read_text(encoding="utf-8")
+        self.assertIn(f'<a id="mod-link" href="{audio.MOD_PAGE}"', page)
+        self.assertIn('target="_blank" rel="noopener noreferrer" data-t="mod_link"></a>', page)
+        self.assertIn('mod_link: ["страница мода", "the mod\'s page"]', page)   # the page's texts: its TEXT table
+        for need in ("r.embedded_stations", "встроена в программу", '"open_mod_page"'):
+            self.assertIn(need, page)
+
+
+def macho(cpu=0x0100000C, kind=2, extra=b""):
+    """the first bytes of a thin 64-bit Mach-O: cpu (arm64; 0x01000007 = x86_64), file type (2 executable,
+    6 dylib, 8 bundle, 1 object)"""
+    return struct.pack("<IiiI", 0xFEEDFACF, cpu, 0, kind) + bytes(64) + extra
+
+
+def fake_python(root, minor=12):
+    """a folder shaped like an unpacked relocatable CPython (no program in it runs)"""
+    lib = f"lib/python3.{minor}"
+    files = {f"bin/python3.{minor}": macho(), "bin/pip3": b"#!/bin/sh\n", f"bin/python3.{minor}-config": b"#!/bin/sh\n",
+             "bin/idle3": b"x", "include/Python.h": b"x", "share/man/man1/python3.1": b"x",
+             "lib/pkgconfig/python3.pc": b"x", f"lib/libpython3.{minor}.dylib": macho(kind=6),
+             "lib/tcl8.6/init.tcl": b"x", "lib/tk8.6/tk.tcl": b"x", "lib/libtcl8.6.dylib": macho(kind=6),
+             f"{lib}/os.py": b"x", f"{lib}/LICENSE.txt": b"PSF", f"{lib}/json/__init__.py": b"x",
+             f"{lib}/json/__pycache__/__init__.cpython-312.pyc": b"x", f"{lib}/__pycache__/os.cpython-312.pyc": b"x",
+             f"{lib}/test/test_os.py": b"x", f"{lib}/idlelib/idle.py": b"x", f"{lib}/tkinter/__init__.py": b"x",
+             f"{lib}/turtledemo/clock.py": b"x", f"{lib}/ensurepip/__init__.py": b"x",
+             f"{lib}/site-packages/pip/__init__.py": b"x", f"{lib}/site-packages/pip-24.0.dist-info/METADATA": b"x",
+             f"{lib}/site-packages/README.txt": b"x", f"{lib}/config-3.{minor}-darwin/libpython3.{minor}.a": b"!<arch>\n",
+             f"{lib}/config-3.{minor}-darwin/Makefile": b"x", f"{lib}/config-3.{minor}-darwin/python.o": macho(kind=1),
+             f"{lib}/lib-dynload/_tkinter.cpython-312-darwin.so": macho(kind=8),
+             f"{lib}/lib-dynload/_struct.cpython-312-darwin.so": macho(kind=8)}
+    for rel, data in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(data)
+    os.symlink(f"python3.{minor}", root / "bin" / "python3")
+    return root
+
+
+class PublicApp(unittest.TestCase):
+    """`ctw.py app --public` (macapp.py): what is refused, what the Python copy keeps, the signing order, the path
+    check.  The whole build needs macOS, arm64 tools and a real relocatable CPython: PublicAppBuild below"""
+
+    def tools(self, d, **over):
+        t = Path(d) / "tools"
+        t.mkdir()
+        for name in ("makerom", "bannertool", "dspenc", "ffmpeg"):
+            data = over.get(name, macho())
+            if data is not None:
+                (t / name).write_bytes(data)
+        return t
+
+    def test_refuses_mod_and_stations(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "out"
+            with self.assertRaisesRegex(macapp.AppError, "--mod is refused"):
+                macapp.make(out, public=True, mod=d)
+            for which in ("default", "all"):
+                with self.assertRaisesRegex(macapp.AppError, f"--stations {which} is refused"):
+                    macapp.make(out, public=True, stations=which)
+            with self.assertRaisesRegex(macapp.AppError, "--public needs --tools"):
+                macapp.make(out, public=True, stations="none")
+            with self.assertRaisesRegex(macapp.AppError, "no such folder"):
+                macapp.make(out, public=True, tools_dir=Path(d) / "missing")
+            for name, arg in (("--tools", "tools_dir"), ("--python", "python_dir"), ("--licenses", "licenses_dir")):
+                with self.assertRaisesRegex(macapp.AppError, f"{name} is for --public only"):
+                    macapp.make(out, stations="none", **{arg: d})
+            self.assertFalse(out.exists())
+
+    def test_tools_refused(self):
+        gpl = b"configuration: --enable-gpl --enable-version3 --disable-doc"
+        cases = [({"ffmpeg": macho(cpu=0x01000007)}, "ffmpeg is built for x86_64: an arm64 program"),
+                 ({"ffmpeg": macho(extra=gpl)}, "--enable-gpl, --enable-version3: only a plain LGPL"),
+                 ({"ffmpeg": macho(extra=b"--enable-nonfree")}, "--enable-nonfree"),
+                 ({"ffmpeg": macho(extra=b"--enable-version3")}, "--enable-version3"),
+                 ({"ffmpeg": None}, "ffmpeg is missing"),
+                 ({"dspenc": None}, "dspenc is missing"),
+                 ({"makerom": b"#!/bin/sh\nexit 0\n"}, "makerom is not a Mach-O program"),
+                 ({"bannertool": macho(cpu=0x01000007)}, "bannertool is built for x86_64")]
+        for over, want in cases:
+            with tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(macapp.AppError) as e:
+                    macapp.public_tools(self.tools(d, **over))
+                self.assertIn(want, str(e.exception))
+        self.assertIn(b"--enable-version3", bundle.FFMPEG_NOT_FREE)
+        ff = ROOT / "tools" / "ffmpeg" / "ffmpeg"                 # the project's own: an x86_64 GPL build
+        if sys.platform == "darwin" and ff.is_file() and bundle.not_free(ff):
+            with tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(macapp.AppError, "ffmpeg"):
+                    macapp.public_tools(self.tools(d, ffmpeg=ff.read_bytes()))
+
+    def test_tools_taken(self):
+        """real arm64 programs pass (the project's own, dspenc standing in for an LGPL ffmpeg)"""
+        own = {n: ROOT / s for n, (s, _need) in bundle.TOOLS.items() if n != "ffmpeg"}
+        if sys.platform != "darwin" or not all(p.is_file() for p in own.values()):
+            self.skipTest("needs macOS and the project's makerom, bannertool, dspenc")
+        with tempfile.TemporaryDirectory() as d:
+            t = self.tools(d, ffmpeg=own["dspenc"].read_bytes(), **{n: p.read_bytes() for n, p in own.items()})
+            self.assertEqual(macapp.public_tools(t), {n: t.resolve() / n for n in bundle.TOOLS})
+
+    def test_python_source_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d).resolve()
+            with self.assertRaisesRegex(macapp.AppError, "--public needs --python"):
+                macapp.python_source(None)
+            with self.assertRaisesRegex(macapp.AppError, "no bin/python3"):
+                macapp.python_source(d)
+            (d / "venv" / "bin").mkdir(parents=True)
+            (d / "real").write_bytes(macho())
+            os.symlink(d / "real", d / "venv" / "bin" / "python3")
+            with self.assertRaisesRegex(macapp.AppError, "points outside the folder"):
+                macapp.python_source(d / "venv")
+            for data, want in ((b"#!/bin/sh\n", "not a Mach-O program"), (macho(cpu=0x01000007), "built for x86_64")):
+                t = d / ("t" + want[:3])
+                (t / "bin").mkdir(parents=True)
+                (t / "bin" / "python3").write_bytes(data)
+                with self.assertRaisesRegex(macapp.AppError, want):
+                    macapp.python_source(t)
+            (d / "nolib" / "bin").mkdir(parents=True)             # a program without its standard library
+            (d / "nolib" / "bin" / "python3").write_bytes(macho())
+            with self.assertRaisesRegex(macapp.AppError, "not a whole CPython tree"):
+                macapp.python_source(d / "nolib")
+            self.assertEqual(macapp.python_source(fake_python(d / "py")), d / "py")
+
+    def test_python_copy_pruned(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = fake_python(Path(d) / "py"), Path(d) / "copy"
+            shutil.copytree(src, dst, symlinks=True, ignore=macapp.python_ignore(src))
+            self.assertEqual(sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*") if not p.is_dir()),
+                             ["bin/python3", "bin/python3.12", "lib/libpython3.12.dylib",
+                              "lib/python3.12/LICENSE.txt", "lib/python3.12/config-3.12-darwin/Makefile",
+                              "lib/python3.12/config-3.12-darwin/python.o", "lib/python3.12/json/__init__.py",
+                              "lib/python3.12/lib-dynload/_struct.cpython-312-darwin.so", "lib/python3.12/os.py",
+                              "lib/python3.12/site-packages/README.txt"])
+            self.assertTrue((dst / "bin" / "python3").is_symlink())
+            self.assertEqual(os.readlink(dst / "bin" / "python3"), "python3.12")
+            self.assertEqual(sorted(p.name for p in dst.iterdir()), ["bin", "lib"])
+            self.assertEqual(bundle.private_left(dst), [])
+
+    def test_signing_order(self):
+        """every Mach-O with code, by magic number: .so first, then .dylib, then the real program; no link, no .o"""
+        with tempfile.TemporaryDirectory() as d:
+            py = fake_python(Path(d) / "py")
+            (py / "lib" / "odd-name").write_bytes(macho(kind=6))             # no extension: found all the same
+            (py / "lib" / "Thing.class").write_bytes(b"\xca\xfe\xba\xbe\x00\x00\x00\x34" + bytes(8))
+            got = [p.relative_to(py).as_posix() for p in macapp.python_machos(py)]
+            self.assertEqual(got, ["lib/python3.12/lib-dynload/_struct.cpython-312-darwin.so",
+                                   "lib/python3.12/lib-dynload/_tkinter.cpython-312-darwin.so",
+                                   "lib/libpython3.12.dylib", "lib/libtcl8.6.dylib", "bin/python3.12", "lib/odd-name"])
+            self.assertEqual([macapp.macho_kind(py / f) for f in ("bin/python3.12", "lib/python3.12/os.py",
+                                                                   "lib/python3.12/config-3.12-darwin/python.o")],
+                             ["code", "", "object"])
+        src = (ROOT / "builder" / "ctwbuild" / "macapp.py").read_text(encoding="utf-8")
+        body = src[src.index("def sign(app):"):src.index("def selftest(")]
+        order = [body.index(x) for x in ('"xattr -cr"', '(c / "Helpers").iterdir()',
+                                         '"-", app], "codesign")', '"--verify", "--strict", "--deep"')]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn("python_machos", body)                   # the tree is signed once, before its hash is taken
+        copy = src[src.index("def copy_python("):src.index("def python_machos(")]
+        self.assertLess(copy.index("sign_python(dst)"), copy.index("bundle._sha256(exe.resolve())"))
+        self.assertIn("out_only=True", copy)                      # the version line: stdout alone
+        made = src[src.index("# 7. public"):src.index("# 9. ad-hoc")]
+        self.assertLess(made.index("copy_python("), made.index('"bundle.json").write_text'))
+
+    def test_paths_of_this_computer(self):
+        """outside the Python tree any home / volume path stops a public app; inside it only this computer's own"""
+        mark = bundle.LEAKS[0]                                    # the marker, not spelled here
+        mine, real = mark + b"me/", macapp.own_paths              # "this computer": the same on every runner
+        macapp.own_paths = lambda: (mine,)
+        self.addCleanup(setattr, macapp, "own_paths", real)
+        with tempfile.TemporaryDirectory() as d:
+            app = Path(d) / "CTW Builder.app"
+            py = app / macapp.PY_REL / "lib"
+            for f in (py, app / "Contents" / "Helpers", app / "Contents" / "Resources" / "engine"):
+                f.mkdir(parents=True)
+            (app / "Contents" / "Resources" / "engine" / "ctw.py").write_bytes(b"print('clean')\n")
+            (py / "_sysconfigdata.py").write_bytes(b"CC = '" + mark + b"builder/toolchain/bin/clang'\n")
+            self.assertEqual(macapp.public_leaks(app), ([], [macapp.PY_REL + "/lib/_sysconfigdata.py"]))
+            (py / "mine.py").write_bytes(b"x = '" + mine + b"work'\n")
+            stop, other = macapp.public_leaks(app)
+            self.assertEqual((len(stop), other), (1, [macapp.PY_REL + "/lib/_sysconfigdata.py"]))
+            self.assertIn("mine.py", stop[0])
+            (py / "mine.py").unlink()
+            elf = app / macapp.ELF_REL                            # as the Python tree: its libraries' builder is fine
+            elf.parent.mkdir()
+            elf.write_bytes(b"\x7fELF" + mark + b"builder/projects/library")
+            self.assertEqual(macapp.public_leaks(app), ([], [macapp.ELF_REL, macapp.PY_REL + "/lib/_sysconfigdata.py"]))
+            elf.write_bytes(b"\x7fELF" + mine + b"work/game")
+            self.assertIn(macapp.ELF_REL, macapp.public_leaks(app)[0][0])
+            elf.unlink()
+            (app / "Contents" / "Helpers" / "ffmpeg").write_bytes(b"--prefix=" + mark + b"builder/out")
+            stop, _other = macapp.public_leaks(app)
+            self.assertEqual(len(stop), 1)
+            self.assertIn("Contents/Helpers/ffmpeg", stop[0])
+        self.assertIn((str(Path.home()).rstrip("/") + "/").encode(), real())
+
+    def test_swift_sources(self):
+        """-B wherever the app starts a python; the public texts name nothing private"""
+        eng = (ROOT / "builder" / "macapp" / "Engine.swift").read_text(encoding="utf-8")
+        usable = eng[eng.index("static func pythonUsable"):eng.index("static func findPython")]
+        self.assertIn('["-I", "-B", "-c"', usable)
+        self.assertIn('["-I", "-B", "-u", Engine.script.path, "api"]', eng)
+        self.assertIn("requireBundled", eng)
+        app = (ROOT / "builder" / "macapp" / "App.swift").read_text(encoding="utf-8")
+        self.assertIn('"--require-bundled-python"', app)
+        code = app[app.index("static var publicCredits"):app.index("static var privateCredits")]
+        keys = set(re.findall(r'"(about\.[a-z.]+)"', code))
+        self.assertTrue(keys and all(k == "about.intro" or k == "about.stations" or k.startswith("about.pub.")
+                                     for k in keys), keys)
+        rows = swift_rows()
+        for lang in (0, 1):                                       # the public About text, Russian and English
+            about = " ".join(rows[k][lang] for k in sorted(keys | {"about.pub.copyright"}) if k != "about.stations")
+            for word in ("makerom", "bannertool", "LGPL", "Python", "PSF", "MIT"):
+                self.assertIn(word, about)
+            for word in ("rom_delta", "радио-мод", "Программу и всё", "radio mod", "the app or anything"):
+                self.assertNotIn(word, about)
+            self.assertNotIn("GPL", about.replace("LGPL", ""))
+        self.assertIn("rom_delta", rows["about.priv.private"][1])
+        plist = (ROOT / "builder" / "macapp" / "Info.plist").read_text(encoding="utf-8")
+        self.assertIn("<@PUBLIC@/>", plist)
+        self.assertIn("<string>@COPYRIGHT@</string>", plist)
+        self.assertNotIn("Не выкладывать", plist)
+        self.assertNotIn("Не выкладывать", macapp.COPYRIGHT_PUBLIC)
+        self.assertIn("Не выкладывать", macapp.COPYRIGHT_PRIVATE)
+        self.assertNotIn("given away", macapp.COPYRIGHT_PUBLIC_EN)
+        self.assertIn("given away", macapp.COPYRIGHT_PRIVATE_EN)
+        # the About panel's copyright line (the window's table) = the bundle's (Info.plist / InfoPlist.strings)
+        self.assertEqual(rows["about.pub.copyright"], (macapp.COPYRIGHT_PUBLIC, macapp.COPYRIGHT_PUBLIC_EN))
+        self.assertEqual(rows["about.priv.copyright"], (macapp.COPYRIGHT_PRIVATE, macapp.COPYRIGHT_PRIVATE_EN))
+        view = (ROOT / "builder" / "macapp" / "ContentView.swift").read_text(encoding="utf-8")
+        box = view[view.index("var stationsBox"):view.index("func stationGrid")]
+        self.assertIn('FileRow(field: "mod"', box)                # the mod folder row, in the radio section
+        self.assertIn("m.missingMusicTools", box)
+
+    def test_encrypted_dump_message(self):
+        """the public copy (bundle.json public, no rom_delta.bin) does not send the user to a 'full copy'"""
+        rom = ROOT / "game" / "rom" / "ctw.nds"
+        from ctwbuild import rom as romcheck
+        if not rom.is_file() or not romcheck.DELTA.is_file():
+            self.skipTest("needs the ROM and builder/data/rom_delta.bin")
+        raw = romcheck.load_raw(rom)
+        so = romcheck.SECURE_OFF
+        head = bytearray(raw[:romcheck.HEAD])
+        head[so:] = bytes(a ^ b for a, b in zip(head[so:], romcheck.read_delta()))
+        real, delta = build.resources, romcheck.DELTA
+        with tempfile.TemporaryDirectory() as d:
+            enc = Path(d) / "enc.nds"
+            enc.write_bytes(bytes(head) + raw[romcheck.HEAD:])
+            self.assertEqual(len(build.load_rom(enc)[1]), 1)      # with the delta: taken
+            romcheck.DELTA = Path(d) / "missing.bin"
+            try:
+                self.assertFalse(build.encrypted_ok())
+                for info in ({"public": True}, {"public": False}, {}):       # {}: a checkout, no bundle.json
+                    build.resources = lambda: dict(real(), bundle=info)
+                    with self.assertRaises(build.BuildError) as e:
+                        build.load_rom(enc)
+                    self.assertIn("GodMode9", str(e.exception))
+                    self.assertNotIn("полную копию", str(e.exception))
+                    self.assertNotIn("rom_delta", str(e.exception))
+            finally:
+                build.resources, romcheck.DELTA = real, delta
+
+
+@unittest.skipUnless(sys.platform == "darwin" and os.environ.get("CTW_APP_TOOLS") and os.environ.get("CTW_APP_PYTHON"),
+                     "set CTW_APP_TOOLS (arm64 makerom, bannertool, dspenc, LGPL ffmpeg) and CTW_APP_PYTHON (a "
+                     "relocatable CPython tree) on macOS: the whole public app")
+class PublicAppBuild(unittest.TestCase):
+    def test_public_app(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "out"
+            msg = macapp.make(out, tag="unittest", public=True, tools_dir=os.environ["CTW_APP_TOOLS"],
+                              python_dir=os.environ["CTW_APP_PYTHON"], licenses_dir=os.environ.get("CTW_APP_LICENSES"),
+                              dmg=True, stations_pack=os.environ.get("CTW_APP_STATIONS_PACK") or None)
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["CTW Builder.app", "CTW-Builder-unittest-mac.dmg"])
+            app = out / "CTW Builder.app"
+            res = app / "Contents" / "Resources"
+            info = json.loads((res / "engine" / "data" / "bundle.json").read_text(encoding="utf-8"))
+            pack = bool(os.environ.get("CTW_APP_STATIONS_PACK"))        # the stations pack: the one mod audio
+            self.assertEqual((info["public"], info["private"], info["stations"], info["stations_pack"]),
+                             (True, [], list(stationpack.SLOTS) if pack else [], pack))
+            self.assertEqual(sorted(info["tools"]), ["bannertool", "dspenc", "ffmpeg", "makerom"])
+            self.assertIn("python", info["third_party"])
+            self.assertRegex(info["python"]["version"], r"^3\.\d+\.\d+")
+            self.assertEqual(bundle.private_left(app, pack="Contents/Resources/stations" if pack else None), [])
+            for name in ("rom_delta.bin", "seed_save_100.sav"):
+                self.assertFalse((res / "engine" / "data" / name).exists())
+            self.assertEqual((res / "stations").exists(), pack)
+            if pack:
+                stationpack.check(res / "stations")
+            self.assertFalse((res / "engine" / "ctwbuild" / "macapp.py").exists())
+            self.assertTrue((res / "python" / "bin" / "python3").is_symlink())
+            self.assertEqual(list(app.rglob("__pycache__")), [])
+            self.assertTrue(any(m.startswith("selftest: selftest ok") and macapp.PY_REL in m for m in msg), msg)
 
 
 ROM = Path(os.environ.get("CTW_ROM") or ROOT / "game" / "rom" / "ctw.nds")
@@ -752,6 +1359,95 @@ class RomOnlyBuild(unittest.TestCase):
             smdh = (out / "work" / "cia" / "icon.smdh").read_bytes()
             self.assertEqual(smdh[0x88:0x188].decode("utf-16-le").rstrip("\0"),
                              cia.SHORT_TITLE + " - test build unittest")
+
+
+class MacLanguage(unittest.TestCase):
+    """the Mac window's two languages: every text is in the table (builder/macapp/Strings.swift), nowhere else"""
+
+    SRC = ROOT / "builder" / "macapp"
+
+    def test_table(self):
+        rows = swift_rows()
+        self.assertGreater(len(rows), 100)
+        for key, (ru, en) in rows.items():
+            with self.subTest(key=key):
+                self.assertTrue(ru and en)
+                self.assertNotRegex(en, "[\u0400-\u04ff]")
+                self.assertEqual(sorted(set(re.findall(r"\{\d\}", ru))), sorted(set(re.findall(r"\{\d\}", en))))
+                if not (key.startswith("unit.") or re.fullmatch(r"[ -~≈…]*", ru)):
+                    self.assertRegex(ru, "[\u0400-\u04ff]")
+        # genres are not the window's: the engine sends them in the request's language (one source, i18n.py)
+        self.assertEqual([k for k in rows if k.startswith("genre.")], [])
+        view = (self.SRC / "ContentView.swift").read_text(encoding="utf-8")
+        self.assertIn("if !s.genre.isEmpty { parts.append(s.genre) }", view)
+        self.assertNotIn("L.genre", view)
+
+    def test_no_russian_outside_the_table(self):
+        """no Cyrillic string literal in the other Swift files; every key they ask for is in the table; each
+        request carries the language"""
+        rows = swift_rows()
+        used = set()
+        files = sorted(self.SRC.glob("*.swift"))
+        self.assertIn(self.SRC / "Strings.swift", files)
+        for f in files:
+            if f.name == "Strings.swift":
+                continue
+            text = f.read_text(encoding="utf-8")
+            for n, line in enumerate(text.splitlines(), 1):
+                code = line.split("//")[0] if "://" not in line else line
+                for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', code):
+                    self.assertNotRegex(lit, "[\u0400-\u04ff]", f"{f.name}:{n}: Russian text outside Strings.swift")
+            for m in re.finditer(r'\b(?:L\.t|say)\(', text):
+                # every key literal of the call's first argument (a ?: choice has several)
+                arg = text[m.end():]
+                depth, end = 0, len(arg)
+                for i, ch in enumerate(arg):
+                    if ch in "([":
+                        depth += 1
+                    elif ch in ")]":
+                        if depth == 0:
+                            end = i
+                            break
+                        depth -= 1
+                    elif ch == "," and depth == 0:
+                        end = i
+                        break
+                for lit in re.finditer(r'"([^"]*)"', arg[:end]):
+                    key = lit.group(1)
+                    if arg[:lit.start()].endswith("== "):          # the "psp" of a comparison
+                        continue
+                    if "\\(" in key:                             # "panel.\(field)": checked below
+                        continue
+                    used.add(key)
+                    self.assertTrue(key in rows, f"{f.name}: text {key} is not in Strings.swift")
+        for key in ("panel.nds", "panel.iso", "panel.dsp", "panel.mod", "panel.out"):
+            self.assertTrue(key in rows, key)
+            used.add(key)
+        self.assertEqual(sorted(set(rows) - used), [], "texts in Strings.swift that the window never asks for")
+        model = (self.SRC / "Model.swift").read_text(encoding="utf-8")
+        self.assertIn('["cmd": "env", "lang": L.lang]', model)
+        self.assertIn('["cmd": cmd, "lang": L.lang,', model)
+        self.assertIn("func languageChanged()", model)
+        # a build's error and result notes come in both languages and follow the switch
+        self.assertIn('errorTexts = ev["texts"] as? [String: String] ?? [:]', model)
+        self.assertIn("if phase == .failed, let t = errorTexts[L.lang] { errorText = t }", model)
+        self.assertIn('notesAll: d["notes_all"] as? [String: [String]] ?? [:]', model)
+        view = (self.SRC / "ContentView.swift").read_text(encoding="utf-8")
+        self.assertIn('@AppStorage("lang") private var lang = L.system', view)
+        self.assertIn(".onChange(of: lang) { _ in m.languageChanged() }", view)
+        self.assertIn('Text("RU").tag("ru")', view)
+        self.assertIn('Text("EN").tag("en")', view)
+        table = (self.SRC / "Strings.swift").read_text(encoding="utf-8")
+        self.assertIn('UserDefaults.standard.string(forKey: "lang")', table)
+        self.assertIn("Locale.preferredLanguages", table)
+
+    def test_bundle_languages(self):
+        plist = (self.SRC / "Info.plist").read_text(encoding="utf-8")
+        self.assertRegex(plist, r"<key>CFBundleDevelopmentRegion</key>\s*<string>en</string>")
+        self.assertRegex(plist, r"<key>CFBundleLocalizations</key>\s*<array>\s*<string>en</string>\s*"
+                                r"<string>ru</string>\s*</array>")
+        src = (ROOT / "builder" / "ctwbuild" / "macapp.py").read_text(encoding="utf-8")
+        self.assertIn('"Resources/en.lproj", "Resources/ru.lproj"', src)
 
 
 if __name__ == "__main__":

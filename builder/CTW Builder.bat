@@ -1,11 +1,14 @@
 @echo off
-rem CTW Builder - double click to start the builder's window (app\server.py: a local page in the browser).
-rem Works from the project (builder\) and from the folder made by "ctw.py bundle --platform win".
+rem CTW Builder - the fallback launcher: starts the builder's window (app\server.py --window) with a console.
+rem The package's launcher is "CTW Builder.exe" (builder\launcher); this file does the same when the .exe is
+rem blocked or the package has no Python of its own.  Works from the project (builder\), from the package's
+rem files\ folder and from the top of a package made without the .exe (the builder is in files\ then).
 rem Python: the folder's own python\python.exe when there is one, else the installed one (py -3, then python),
 rem version 3.9 or newer.  -I: nothing from the user's environment; -X utf8: Russian text and any path as UTF-8.
 rem This file is ASCII with CR LF line ends on purpose (cmd.exe reads it in the console's code page).
 setlocal
 pushd "%~dp0" 2>nul
+if exist "files\app\server.py" cd files
 if exist "app\server.py" goto found
 echo The builder's files are not next to this file.
 echo Unpack the whole archive first: right click the .zip - Extract All,
@@ -31,6 +34,6 @@ echo ili s python.org i zapustite CTW Builder snova.
 pause
 exit /b 1
 :run
-%PY% -I -X utf8 app\server.py %*
+%PY% -I -X utf8 app\server.py --window %*
 if errorlevel 1 pause
 endlocal

@@ -10,7 +10,7 @@ body:
 
         - **Never attach or link** a ROM, a disc image, a `.cia` / `.3dsx`, `dspfirm.cdc`, `boot9.bin` or `movable.sed`. Reports that contain or ask for game files are closed.
         - Only the Europe ROM (`YGXP`, revision 0) on a New Nintendo 3DS family console is supported.
-        - A **test build** (builder option `--test`) writes the logs we need to `sdmc:/3ds/ctw_logs/`. Copy them before starting the game two more times.
+        - A **test build** (builder option `--test`) writes the logs needed for a report to `sdmc:/3ds/ctw_logs/`. Copy them before starting the game two more times.
         - If the game froze or stopped with an error screen, use the **Crash report** template instead.
   - type: dropdown
     id: rom_verified

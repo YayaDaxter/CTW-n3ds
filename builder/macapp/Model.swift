@@ -40,7 +40,9 @@ struct BuildResult {
     let txt: String?
     let bytes: Int64
     let notes: [String]
+    let notesAll: [String: [String]]                 // per language (notes_all); an older engine sends none
     let stations: [String]
+    var notesNow: [String] { notesAll[L.lang] ?? notes }
 }
 
 enum Phase {
@@ -50,18 +52,18 @@ enum Phase {
 func num(_ v: Any?) -> Int64 { (v as? NSNumber)?.int64Value ?? 0 }
 func flag(_ v: Any?) -> Bool { (v as? NSNumber)?.boolValue ?? false }
 
-/// "1,4 ГБ" / "230 МБ" - always Russian, whatever the Mac's language
+/// the window's language (Strings.swift), whatever the Mac's number format: ru "1,4 GB"-style comma, en a point
 func sizeText(_ n: Int64) -> String {
     let mb = Double(n) / 1_048_576
     if mb >= 1000 {
-        return String(format: "%.1f ГБ", mb / 1024).replacingOccurrences(of: ".", with: ",")
+        return String(format: "%.1f ", mb / 1024).replacingOccurrences(of: ".", with: L.t("unit.point")) + L.t("unit.gb")
     }
-    return String(format: "%.0f МБ", max(mb, n > 0 ? 1 : 0))
+    return String(format: "%.0f ", max(mb, n > 0 ? 1 : 0)) + L.t("unit.mb")
 }
 
 func minutesText(_ s: Double) -> String {
     let m = Int((s / 60).rounded())
-    return m >= 60 ? "\(m / 60) ч \(m % 60) мин" : "\(m) мин"
+    return m >= 60 ? "\(m / 60) \(L.t("unit.h")) \(m % 60) \(L.t("unit.min"))" : "\(m) \(L.t("unit.min"))"
 }
 
 final class BuildModel: ObservableObject {
@@ -84,7 +86,10 @@ final class BuildModel: ObservableObject {
     @Published var rosettaNeeded = false
     @Published var rosettaOK = true
     @Published var embedded: [Int] = []
+    @Published var envLoaded = false              // the engine has answered `env`: embedded / encryptedOK are known
+    @Published var encryptedOK = true             // rom_delta.bin is in the app: an encrypted dump is taken too
     @Published var musicTools = true
+    @Published var missingMusicTools: [String] = []
     @Published var engineError: String?
 
     // what the inputs are (describe)
@@ -114,6 +119,11 @@ final class BuildModel: ObservableObject {
     private var buildJob: EngineJob?
     private var envJob: EngineJob?
     private var afterBuild: [() -> Void] = []
+    // the window's own (not the engine's) texts kept in the state: said again after a language switch
+    private var phaseKey: String?
+    private var errorMake: (() -> String)?
+    private var engineErrorMake: (() -> String)?
+    private var errorTexts: [String: String] = [:]   // a build error in both languages (the engine's "texts")
     private let defaults = UserDefaults.standard
 
     init() {
@@ -151,6 +161,21 @@ final class BuildModel: ObservableObject {
         scheduleDescribe()
     }
 
+    private func say(_ key: String) {
+        phaseKey = key
+        phaseText = L.t(key)
+    }
+
+    /// the RU | EN switch: the window's kept texts again, then the engine's (checks, estimate) through describe.
+    /// A build's error and result notes came in both languages and follow the switch; its log stays as made
+    func languageChanged() {
+        if let k = phaseKey { phaseText = L.t(k) }
+        if let e = errorMake { errorText = e() }
+        if phase == .failed, let t = errorTexts[L.lang] { errorText = t }
+        if let e = engineErrorMake { engineError = e() }
+        describe()
+    }
+
     // ------------------------------------------------------------ start: python, env
 
     func start() {
@@ -170,36 +195,41 @@ final class BuildModel: ObservableObject {
         var data: [String: Any]?
         var err: String?
         do {
-            envJob = try EngineJob(python: py, request: ["cmd": "env"], onEvent: { ev in
+            envJob = try EngineJob(python: py, request: ["cmd": "env", "lang": L.lang], onEvent: { ev in
                 if ev["t"] as? String == "result" { data = ev["data"] as? [String: Any] }
                 if ev["t"] as? String == "error" { err = ev["text"] as? String }
             }, onExit: { _ in
                 guard let d = data else {
-                    self.engineError = "Сборщик внутри программы не запустился. " + (err ?? "")
+                    self.engineErrorMake = { L.t("err.engine", err ?? "") }
+                    self.engineError = L.t("err.engine", err ?? "")
                     return
                 }
+                self.engineErrorMake = nil
                 self.engineError = nil
                 self.rosettaNeeded = flag(d["rosetta_needed"])
                 self.rosettaOK = flag(d["rosetta_ok"])
                 self.embedded = (d["embedded_stations"] as? [Int]) ?? []
+                self.encryptedOK = flag(d["encrypted_ok"])
                 let tools = d["tools"] as? [String: Any] ?? [:]
-                self.musicTools = flag(tools["ffmpeg"]) && flag(tools["dspenc"])
+                self.missingMusicTools = ["ffmpeg", "dspenc"].filter { !flag(tools[$0]) }
+                self.musicTools = self.missingMusicTools.isEmpty
+                self.envLoaded = true
                 self.describe()
             })
         } catch {
-            engineError = "Не удалось запустить Python: \(error.localizedDescription)"
+            let why = error.localizedDescription
+            engineErrorMake = { L.t("err.python", why) }
+            engineError = L.t("err.python", why)
         }
     }
 
     func askForCommandLineTools() {
         let a = NSAlert()
         a.alertStyle = .warning
-        a.messageText = "Нужны инструменты Apple для разработчиков"
-        a.informativeText = "Сборщику нужен Python, а на этом Mac он появляется вместе с «инструментами командной строки» "
-            + "(Command Line Tools) от Apple. Нажмите «Установить», в окне Apple подтвердите установку и дождитесь её "
-            + "конца (нужно 1-2 ГБ места и интернет). Потом нажмите в окне сборщика «Проверить снова»."
-        a.addButton(withTitle: "Установить")
-        a.addButton(withTitle: "Не сейчас")
+        a.messageText = L.t("clt.title")
+        a.informativeText = L.t("clt.text")
+        a.addButton(withTitle: L.t("clt.install"))
+        a.addButton(withTitle: L.t("clt.later"))
         if a.runModal() == .alertFirstButtonReturn {
             Engine.runQuiet("/usr/bin/xcode-select", ["--install"])
         }
@@ -208,7 +238,7 @@ final class BuildModel: ObservableObject {
     /// Rosetta (Apple's) runs the x86_64 ffmpeg; only on the user's click
     func installRosetta() {
         rosettaInstalling = true
-        log.append("Устанавливаю Rosetta (программа Apple)...")
+        log.append(L.t("rosetta.log.start"))
         DispatchQueue.global().async {
             let (rc, text) = Engine.runQuiet("/usr/sbin/softwareupdate", ["--install-rosetta", "--agree-to-license"])
             let ok = rc == 0 && Engine.runQuiet("/usr/bin/arch", ["-x86_64", "/usr/bin/true"]).0 == 0
@@ -216,9 +246,7 @@ final class BuildModel: ObservableObject {
                 self.rosettaInstalling = false
                 self.rosettaOK = ok
                 if !text.isEmpty { self.log.append(text) }
-                self.log.append(ok ? "Rosetta установлена." :
-                    "Rosetta не установилась. Откройте программу «Терминал» и выполните: "
-                    + "softwareupdate --install-rosetta --agree-to-license")
+                self.log.append(L.t(ok ? "rosetta.log.ok" : "rosetta.log.fail"))
             }
         }
     }
@@ -228,7 +256,7 @@ final class BuildModel: ObservableObject {
     private func request(_ cmd: String) -> [String: Any] {
         // the starter save only while the engine has the file: a kept "on" from an app that had it must not make
         // every build fail in one that has not (the checkbox is hidden then)
-        var r: [String: Any] = ["cmd": cmd, "test": test, "starter_save": starterSave && starterSaveAvailable]
+        var r: [String: Any] = ["cmd": cmd, "lang": L.lang, "test": test, "starter_save": starterSave && starterSaveAvailable]
         for (k, v) in [("nds", nds), ("iso", iso), ("mod", mod), ("dsp", dsp), ("out", out)] where !v.isEmpty {
             r[k] = (v as NSString).expandingTildeInPath
         }
@@ -327,6 +355,13 @@ final class BuildModel: ObservableObject {
 
     var chosen: [Station] { stations.filter { $0.available && isOn($0) } }
 
+    /// the app without embedded stations: the mod folder is asked for in the radio section itself
+    var modRowInStations: Bool { envLoaded && embedded.isEmpty }
+
+    /// no ffmpeg / dspenc in the app, yet the inputs ask for converted music (the PSP image or a station): the
+    /// build would only fail later (build.py), so the window says it and keeps the button off
+    var musicBlocked: Bool { envLoaded && !musicTools && (!iso.isEmpty || !chosen.isEmpty) }
+
     // ------------------------------------------------------------ the build
 
     var canBuild: Bool {
@@ -335,6 +370,7 @@ final class BuildModel: ObservableObject {
         if !mod.isEmpty && modCheck?.ok != true { return false }
         if !dsp.isEmpty && dspCheck?.ok != true { return false }
         if let e = estimate, !e.ok || !e.fat32ok { return false }
+        if musicBlocked { return false }
         return !describing
     }
 
@@ -342,9 +378,11 @@ final class BuildModel: ObservableObject {
         guard let py = pythonURL, !isBuilding else { return }
         log = []
         progress = 0
-        phaseText = "Запускаю сборку..."
+        say("phase.starting")
         result = nil
         errorText = nil
+        errorMake = nil
+        errorTexts = [:]
         phase = .running
         var req = request("build")
         req["lifeline"] = true
@@ -357,7 +395,9 @@ final class BuildModel: ObservableObject {
                                      onExit: { [weak self] status in self?.finished(status) })
         } catch {
             phase = .failed
-            errorText = "Не удалось запустить сборщик: \(error.localizedDescription)"
+            let why = error.localizedDescription
+            errorMake = { L.t("err.start", why) }
+            errorText = L.t("err.start", why)
         }
     }
 
@@ -370,29 +410,34 @@ final class BuildModel: ObservableObject {
             if !t.trimmingCharacters(in: .whitespaces).isEmpty { log.append(t) }
         case "progress":
             progress = (ev["frac"] as? NSNumber)?.doubleValue ?? progress
-            phaseText = ev["text"] as? String ?? phaseText
+            if let t = ev["text"] as? String {
+                phaseKey = nil
+                phaseText = t
+            }
         case "result":
             if let d = ev["data"] as? [String: Any] {
                 let cia = d["cia"] as? String ?? ""
                 result = BuildResult(cia: cia, name: d["name"] as? String ?? (cia as NSString).lastPathComponent,
                                      txt: d["txt"] as? String, bytes: num(d["bytes"]),
                                      notes: d["notes"] as? [String] ?? [],
+                                     notesAll: d["notes_all"] as? [String: [String]] ?? [:],
                                      stations: ((d["stations"] as? [[String: Any]]) ?? []).map {
                                          "a\(num($0["slot"])) \($0["name"] as? String ?? "")" })
                 phase = .done
                 progress = 1
-                phaseText = "Готово"
+                say("phase.done")
             }
         case "error":
             let t = ev["text"] as? String ?? ""
             if flag(ev["cancelled"]) {
                 phase = .cancelled
-                phaseText = "Сборка остановлена. Временные файлы удалены."
+                say("cancelled")
             } else {
                 phase = .failed
-                errorText = t
-                phaseText = "Ошибка"
-                log.append("ОШИБКА: " + t)
+                errorTexts = ev["texts"] as? [String: String] ?? [:]
+                errorText = errorTexts[L.lang] ?? t
+                say("phase.error")
+                log.append(L.t("log.error", t))
             }
         default:
             break
@@ -403,9 +448,10 @@ final class BuildModel: ObservableObject {
         if phase == .running || phase == .cancelling {    // ended without a result or error line
             phase = phase == .cancelling ? .cancelled : .failed
             if phase == .failed {
-                errorText = "Сборщик неожиданно завершился (код \(status)). Подробности - в журнале."
+                errorMake = { L.t("err.exit", status) }
+                errorText = L.t("err.exit", status)
             } else {
-                phaseText = "Сборка остановлена."
+                say("phase.stopped")
             }
         }
         buildJob = nil
@@ -423,7 +469,7 @@ final class BuildModel: ObservableObject {
         }
         if let t = then { afterBuild.append(t) }
         phase = .cancelling
-        phaseText = "Останавливаю сборку и удаляю временные файлы..."
+        say("phase.cancelling")
         job.cancel()
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak job] in job?.terminate() }
     }
@@ -436,14 +482,8 @@ final class BuildModel: ObservableObject {
         panel.canChooseDirectories = ["mod", "out"].contains(field)
         panel.canCreateDirectories = field == "out"
         panel.allowsMultipleSelection = false
-        panel.prompt = "Выбрать"
-        switch field {
-        case "nds": panel.message = "Файл игры GTA Chinatown Wars для Nintendo DS (.nds или .zip)"
-        case "iso": panel.message = "Образ PSP-версии GTA Chinatown Wars (.iso или .cso)"
-        case "dsp": panel.message = "Файл dspfirm.cdc с SD-карты вашей консоли (папка 3ds)"
-        case "mod": panel.message = "Папка радио-мода (в ней лежат файлы .at3)"
-        default: panel.message = "Папка, куда положить готовую игру (.cia)"
-        }
+        panel.prompt = L.t("panel.prompt")
+        panel.message = L.t("panel.\(field)")           // nds, iso, dsp, mod, out
         let current: String
         switch field {
         case "nds": current = nds

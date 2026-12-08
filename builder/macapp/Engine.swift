@@ -24,6 +24,16 @@ enum Engine {
         (Bundle.main.object(forInfoDictionaryKey: "CTWBuilderTag") as? String) ?? "dev"
     }
 
+    /// an app made with `ctw.py app --public`: nothing private inside, its own Python (Info.plist CTWBuilderPublic)
+    static var isPublic: Bool {
+        (Bundle.main.object(forInfoDictionaryKey: "CTWBuilderPublic") as? Bool) ?? false
+    }
+
+    static var bundledPython: URL { resources.appendingPathComponent("python/bin/python3") }
+
+    /// where the radio mod is published (the engine's audio.MOD_PAGE; tests/test_builder.py keeps the two equal)
+    static let modPage = "https://libertycity.net/files/gta-chinatown-wars/226884-radiostations-from-gta-4-eflc.html"
+
     /// run a program, wait, return (exit code, stdout)
     @discardableResult
     static func runQuiet(_ path: String, _ args: [String]) -> (Int32, String) {
@@ -42,14 +52,15 @@ enum Engine {
 
     static func pythonUsable(_ url: URL) -> Bool {
         guard FileManager.default.isExecutableFile(atPath: url.path) else { return false }
-        return runQuiet(url.path, ["-I", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)"]).0 == 0
+        // -B here too: the first start of a bundled python must not write __pycache__ into the signed bundle
+        return runQuiet(url.path, ["-I", "-B", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)"]).0 == 0
     }
 
-    /// python3 >= 3.9: a bundled one (none yet), Apple's (only when the Command Line Tools are installed: running
-    /// the /usr/bin/python3 stub otherwise pops up Apple's install dialog), then Homebrew / python.org
+    /// python3 >= 3.9: the bundled one (a public app has it), Apple's (only when the Command Line Tools are
+    /// installed: running the /usr/bin/python3 stub otherwise pops up Apple's install dialog), then Homebrew /
+    /// python.org
     static func findPython() -> PythonLookup {
-        let bundled = resources.appendingPathComponent("python/bin/python3")
-        if pythonUsable(bundled) { return .found(bundled) }
+        if pythonUsable(bundledPython) { return .found(bundledPython) }
         var clt = false
         let (rc, dir) = runQuiet("/usr/bin/xcode-select", ["-p"])
         if rc == 0 {
@@ -199,12 +210,28 @@ enum Headless {
         }
     }
 
-    /// checks the app without a window: python, the engine (env), the station list, a wrong .nds refused
-    static func selftest() -> Int32 {
-        var bad: [String] = []
+    /// checks the app without a window: python, the engine (env), the station list, a wrong .nds refused.
+    /// requireBundled (--require-bundled-python): fail when the python found is not the app's own - the Mac's
+    /// python3 would hide a broken bundled one (macapp.py asks for it in a public build)
+    /// lang (--lang ru|en): every request carries it and the window's table answers in it; without it no "lang"
+    /// goes out (the engine's default, Russian).  The table itself (Strings.swift) is checked first, both languages
+    static func selftest(requireBundled: Bool = false, lang: String? = nil) -> Int32 {
+        var bad: [String] = L.problems()
+        if let l = lang {
+            guard L.langs.contains(l) else { print("FAILED: --lang \(l): ru or en"); return 1 }
+            L.forced = l
+        }
+        func req(_ r: [String: Any]) -> [String: Any] {
+            lang == nil ? r : r.merging(["lang": L.lang]) { a, _ in a }
+        }
         guard let py = python() else { return 1 }
+        if requireBundled && py.standardizedFileURL.path != Engine.bundledPython.standardizedFileURL.path {
+            print("FAILED: the bundled python (\(Engine.bundledPython.path)) is missing or does not start; "
+                  + "found instead: \(py.path)")
+            return 1
+        }
         if !FileManager.default.fileExists(atPath: Engine.script.path) { print("FAILED: \(Engine.script.path) missing"); return 1 }
-        let env = request(py, ["cmd": "env"])
+        let env = request(py, req(["cmd": "env"]))
         guard env.status == 0, let e = result(env.events) else {
             print("FAILED: env: \(env.events)")
             return 1
@@ -215,7 +242,24 @@ enum Headless {
         if !embedded.isEmpty {
             for t in ["ffmpeg", "dspenc"] where tools[t] != true { bad.append("tool \(t) missing (stations embedded)") }
         }
-        let d = request(py, ["cmd": "describe"])
+        if Engine.isPublic {
+            for t in ["ffmpeg", "dspenc"] where tools[t] != true { bad.append("tool \(t) missing (public app)") }
+            // the one mod audio a public app may carry: the stations pack, named in bundle.json, a36..a42 exactly
+            let pack = flag(e["stations_pack"])
+            if !pack && !embedded.isEmpty { bad.append("a public app with embedded stations \(embedded)") }
+            if pack && embedded != Array(36...42) {
+                bad.append("bundle.json says stations_pack, but the embedded stations are \(embedded), not a36..a42")
+            }
+            if flag(e["encrypted_ok"]) { bad.append("a public app with rom_delta.bin") }
+            if !flag(e["public"]) { bad.append("Info.plist says public, the engine's bundle.json does not") }
+            if flag(e["rosetta_needed"]) { bad.append("a public app whose ffmpeg needs Rosetta") }
+        }
+        if requireBundled, let pp = e["python_path"] as? String,
+           URL(fileURLWithPath: pp).resolvingSymlinksInPath().path
+               != Engine.bundledPython.resolvingSymlinksInPath().path {
+            bad.append("the engine ran on \(pp), not on the bundled python")
+        }
+        let d = request(py, req(["cmd": "describe"]))
         let stations = (result(d.events)?["stations"] as? [[String: Any]]) ?? []
         if d.status != 0 || stations.count < 17 { bad.append("describe: \(stations.count) stations, exit \(d.status)") }
         let avail = stations.filter { ($0["available"] as? Bool) == true && ($0["embedded"] as? Bool) == true }
@@ -223,24 +267,45 @@ enum Headless {
         if avail.sorted() != embedded.sorted() { bad.append("embedded \(embedded) but describe offers \(avail)") }
         if result(d.events)?["estimate"] == nil { bad.append("describe without estimate") }
         let wrong = Bundle.main.bundleURL.appendingPathComponent("Contents/Info.plist").path
-        let w = request(py, ["cmd": "describe", "nds": wrong])
+        let w = request(py, req(["cmd": "describe", "nds": wrong]))
         let rom = result(w.events)?["rom"] as? [String: Any]
         if rom == nil || (rom?["ok"] as? Bool) != false { bad.append("a wrong .nds was not refused") }
+        // the engine's own language: an engine with the text table (ctwbuild/i18n.py) must refuse in English when
+        // asked to; one without it (older) answers in Russian whatever "lang" says, and that is only reported
+        let refusal = rom?["text"] as? String ?? ""
+        let i18n = FileManager.default.fileExists(
+            atPath: Engine.resources.appendingPathComponent("engine/ctwbuild/i18n.py").path)
+        var said = ""
+        if lang != nil {
+            if !i18n {
+                said = ", lang \(L.lang) sent (the engine has no i18n.py: its language not checked)"
+            } else {
+                if L.cyrillic(refusal) != (L.lang == "ru") { bad.append("lang \(L.lang), but the engine said: \(refusal)") }
+                said = ", lang \(L.lang) sent and answered"
+            }
+        }
+        if L.t("btn.build") == "btn.build" || L.cyrillic(L.t("btn.build")) != (L.lang == "ru") {
+            bad.append("the window's table does not answer in \(L.lang)")
+        }
         if !FileManager.default.fileExists(atPath: Engine.resources.appendingPathComponent("AppIcon.icns").path) {
             bad.append("no AppIcon.icns")
         }
         for b in bad { print("FAILED: \(b)") }
         if bad.isEmpty {
-            print("selftest ok: python \(e["python"] ?? "?") (\(py.path)), tag \(e["tag"] ?? "?"), tools \(tools.filter { $0.value }.keys.sorted()), "
-                  + "rosetta needed \(flag(e["rosetta_needed"])) ok \(flag(e["rosetta_ok"])), embedded stations \(embedded), "
-                  + "describe \(stations.count) stations, wrong .nds refused")
+            print("selftest ok: python \(e["python"] ?? "?") (\(py.path)), tag \(e["tag"] ?? "?"), "
+                  + "\(Engine.isPublic ? "public" : "private") app, tools \(tools.filter { $0.value }.keys.sorted()), "
+                  + "rosetta needed \(flag(e["rosetta_needed"])) ok \(flag(e["rosetta_ok"])), embedded stations \(embedded)"
+                  + "\(flag(e["stations_pack"]) ? " (stations pack)" : ""), "
+                  + "encrypted dumps \(flag(e["encrypted_ok"]) ? "taken" : "not taken"), "
+                  + "describe \(stations.count) stations, wrong .nds refused, "
+                  + "\(L.rows.count) window texts in \(L.langs.joined(separator: " + "))\(said)")
         }
         return bad.isEmpty ? 0 : 1
     }
 
     /// a build from a JSON request file ({"nds", "iso", "out", "stations", "test", ...}) through the window's
     /// engine path; prints the log, exits 0 when the .cia is made
-    static func build(requestFile: String) -> Int32 {
+    static func build(requestFile: String, lang: String? = nil) -> Int32 {
         guard let py = python() else { return 1 }
         guard let data = FileManager.default.contents(atPath: requestFile),
               var req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
@@ -248,6 +313,7 @@ enum Headless {
             return 1
         }
         req["cmd"] = "build"
+        if let l = lang, L.langs.contains(l) { req["lang"] = l }         // --lang wins over the file's
         req["lifeline"] = true
         let r = request(py, req) { ev in
             switch ev["t"] as? String {

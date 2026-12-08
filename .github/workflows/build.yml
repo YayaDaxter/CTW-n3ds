@@ -1,5 +1,5 @@
-# Builds the port's program (ELF) and the per-OS "CTW Builder" packages.  docs/CI.md explains every job, how to fill
-# the TODO hashes below and what this workflow cannot check.
+# Builds the port's program (ELF), the "CTW Builder" packages for Windows and Linux and the macOS app (a .dmg).
+# docs/CI.md explains every job, how to fill the TODO values below and what this workflow cannot check.
 #
 # No ROM, no secrets, no game data: nothing here reads or produces anything made from the game.  The builder turns
 # the user's own .nds into a .cia on the user's computer, never here.
@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
       mac:
-        description: "Also build the macOS (arm64) package - macOS runners cost 10x the minutes"
+        description: "Also build the macOS (arm64) app and its .dmg - macOS runners cost 10x the minutes"
         type: boolean
         default: false
       allow_unpinned:
@@ -66,14 +66,28 @@ env:
   PYEMBED_VERSION: "3.12.10"
   PYEMBED_URL: "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
   PYEMBED_SHA256: "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
-  # ---- switches (a tag push has no inputs: ffmpeg on, mac off, strict hashes)
+  # macOS app only: a relocatable CPython that goes inside the app - one release asset of
+  # astral-sh/python-build-standalone, named cpython-<3.x.y>+<release date>-aarch64-apple-darwin-install_only_stripped.tar.gz
+  # (it must unpack to python/bin/python3).  Both values are filled in but NOT CONFIRMED: no run and no download
+  # has checked them yet (2026-12-09).  If the URL does not exist or the hash differs, job app-mac fails at its
+  # download; then correct both (docs/CI.md, "Filling the hashes").  allow_unpinned does not help with a wrong
+  # hash: it excuses only a hash that starts with TODO, never a TODO URL
+  PYSTANDALONE_URL: "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-aarch64-apple-darwin-install_only_stripped.tar.gz"
+  PYSTANDALONE_SHA256: "36a3944fac60849b70a557f7b3ae6bbe71ffd8776a903b836e9517067de83f65"
+  # ---- the embedded stations pack (optional, OFF when the repository variable is empty; docs/CI.md, "The stations
+  # pack"): seven radio stations of a third-party fan mod inside the packages.  The pack is never in the repository:
+  # the jobs fetch the asset stations-pack.tar of this repository's release tagged "stations-pack" and compare it
+  # with this SHA-256 (Settings -> Secrets and variables -> Actions -> Variables -> STATIONS_PACK_SHA256).
+  # THIRD-PARTY MUSIC: only while this repository is private.  Clear the variable before the repository is opened.
+  STATIONS_PACK_SHA256: ${{ vars.STATIONS_PACK_SHA256 }}
+  # ---- switches (a tag push has no inputs: ffmpeg on, strict hashes; the macOS jobs always run for a tag)
   WITH_FFMPEG: ${{ github.event_name != 'workflow_dispatch' || inputs.ffmpeg }}
   ALLOW_UNPINNED: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_unpinned }}
 
 jobs:
   # ------------------------------------------------------------------------------------------------ the port's ELF
-  # game/port3ds/Makefile needs no ROM: the sources are ours, the two shaders (*.v.pica) are built by picasso inside
-  # make, source/gitinfo.h is optional (main.c: __has_include) and written here.  The ROM-made files of a developer
+  # game/port3ds/Makefile needs no ROM: the sources are the project's own, the two shaders (*.v.pica) are built by
+  # picasso inside make, source/gitinfo.h is optional (main.c: __has_include) and written here.  The ROM-made files of a developer
   # build (romfs/ctw_prep.bin, romfs/splash.bin) only go into the .3dsx, and "ROMFS=" leaves the romfs out of it;
   # the builder puts them into the .cia on the user's computer.
   elf:
@@ -182,7 +196,7 @@ jobs:
           done
           # the template bannertool writes must be the one banner.py knows (the same check the builder makes)
           python3 -I -c "import sys, tempfile; sys.path.insert(0, 'builder'); from ctwbuild import banner; banner.template(sys.argv[1], tempfile.mkdtemp()); print('bannertool template: SHA-256 ok')" tools-out/linux/bin/bannertool
-      - name: dspenc (ours)
+      - name: dspenc (the project's own)
         run: |
           # -ffp-contract=off: the same output on every OS and CPU (no fused multiply-add in the predictor fit)
           gcc -O2 -ffp-contract=off -static -o tools-out/linux/bin/dspenc tools/audio/dspenc.c -lm
@@ -198,6 +212,26 @@ jobs:
             tools/audio/dspenc.c "$RUNNER_TEMP/win_binary_stdin.c" -lm
           strip tools-out/linux/bin/dspenc
           x86_64-w64-mingw32-strip tools-out/win/bin/dspenc.exe
+      - name: CTW Builder.exe (the Windows launcher, the project's own)
+        run: |
+          # -I: windres finds ctw_builder.ico and ctw_builder.manifest next to the .rc
+          x86_64-w64-mingw32-windres -I builder/launcher builder/launcher/ctw_builder_win.rc -O coff \
+            -o "$RUNNER_TEMP/ctw_builder_res.o"
+          x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -municode -mwindows -static -s -o "tools-out/win/CTW Builder.exe" \
+            builder/launcher/ctw_builder_win.c "$RUNNER_TEMP/ctw_builder_res.o"
+          x86_64-w64-mingw32-objdump -p "tools-out/win/CTW Builder.exe" > launcher.txt
+          grep -E 'Subsystem|DLL Name' launcher.txt
+          # a window program (no console) that needs nothing but Windows' own DLLs, with its icon inside
+          if ! grep -q -E 'Subsystem.*Windows GUI' launcher.txt; then
+              echo "::error::CTW Builder.exe is not a Windows GUI program"; exit 1
+          fi
+          bad=$(grep 'DLL Name' launcher.txt | sed 's/.*DLL Name: *//' \
+              | grep -v -i -E '^(KERNEL32|USER32|msvcrt|api-ms-win-crt-[a-z0-9-]+)\.dll$' || true)
+          if [ -n "$bad" ]; then echo "::error::CTW Builder.exe needs other DLLs:"; echo "$bad"; exit 1; fi
+          if ! x86_64-w64-mingw32-objdump -h "tools-out/win/CTW Builder.exe" | grep -q -F '.rsrc'; then
+              echo "::error::CTW Builder.exe has no resources (icon, version block, manifest)"; exit 1
+          fi
+          ls -l "tools-out/win/CTW Builder.exe"
       - name: ffmpeg cache
         id: ffcache
         if: env.WITH_FFMPEG == 'true'
@@ -280,16 +314,21 @@ jobs:
           for os in linux win; do
               if [ "$os" = linux ]; then how="built from $MAKEROM_SRC_URL"; else how="the official release, $MAKEROM_URL"; fi
               {
-                  echo "Third-party programs in bin/ (as built or downloaded by .github/workflows/build.yml):"
+                  echo "Third-party programs in files/bin/ (as built or downloaded by .github/workflows/build.yml):"
                   echo "- makerom $MAKEROM_VERSION of 3DSGuy/Project_CTR (MIT licence): $how"
                   echo "- bannertool $BANNERTOOL_VERSION: built from $BANNERTOOL_URL (licence: the bannertool-* file here)"
                   if [ -f "tools-out/$os/licenses/ffmpeg-BUILD.txt" ]; then
                       echo "- ffmpeg $FFMPEG_VERSION: LGPL v2.1 or later, see ffmpeg-BUILD.txt and ffmpeg-COPYING.LGPLv2.1"
                   fi
                   echo "dspenc is this project's own program (tools/audio/dspenc.c)."
+                  if [ "$os" = win ]; then
+                      echo "CTW Builder.exe is this project's own program (builder/launcher/)."
+                      echo "Also in the package, in files/python/: Python $PYEMBED_VERSION, the official \"embeddable\" package, as it is:"
+                      echo "$PYEMBED_URL (PSF licence: python-LICENSE.txt here)"
+                  fi
               } > "tools-out/$os/licenses/THIRD_PARTY.txt"
           done
-          # artifacts do not keep the executable bit: one tar per OS
+          # artifacts do not keep the executable bit: one tar per OS (win: bin/, licenses/ and CTW Builder.exe)
           tar -cf tools-linux.tar -C tools-out linux
           tar -cf tools-win.tar -C tools-out win
           ls -l tools-out/*/bin
@@ -322,7 +361,7 @@ jobs:
 
   # --------------------------------------------------------------------------- third-party tools, macOS (opt-in)
   tools-mac:
-    # a release (tag v*) always has the macOS package; a manual run only when asked (macOS minutes cost 10x)
+    # a release (tag v*) always has the macOS app; a manual run only when asked (macOS minutes cost 10x)
     if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.mac) }}
     needs: tools                   # for the self-test data only
     runs-on: macos-latest          # arm64
@@ -335,6 +374,13 @@ jobs:
           path: selftest
       - name: makerom, bannertool, dspenc
         run: |
+          # what job app-mac needs, said before any macOS minute is spent on building
+          case "$PYSTANDALONE_URL" in
+              TODO*) echo "::error::PYSTANDALONE_URL is not set: the macOS app needs its Python (docs/CI.md, Filling the hashes)"; exit 1 ;;
+          esac
+          if [ "$WITH_FFMPEG" != "true" ]; then
+              echo "::error::the macOS app always carries ffmpeg: run with input ffmpeg on"; exit 1
+          fi
           fetch() {                                   # as in job tools
               curl -fsSL --retry 3 -o "$2" "$1"
               got=$(shasum -a 256 "$2" | cut -d' ' -f1)
@@ -416,7 +462,7 @@ jobs:
               tools-out/mac/bin/ffmpeg -hide_banner -decoders | grep -w atrac3p
           fi
           {
-              echo "Third-party programs in bin/ (as built or downloaded by .github/workflows/build.yml):"
+              echo "Third-party programs in the app, Contents/Helpers (as built or downloaded by .github/workflows/build.yml):"
               echo "- makerom $MAKEROM_VERSION: the official release of 3DSGuy/Project_CTR (MIT licence), $MAKEROM_URL"
               echo "- bannertool $BANNERTOOL_VERSION: built from $BANNERTOOL_URL (licence: the bannertool-* file here)"
               if [ -f tools-out/mac/licenses/ffmpeg-BUILD.txt ]; then
@@ -433,11 +479,10 @@ jobs:
           retention-days: 5
           if-no-files-found: error
 
-  # ------------------------------------------------------------------------------------------- the builder packages
+  # ------------------------------------------------------------------- the builder packages for Windows and Linux
+  # (the macOS product is the app of job app-mac: it needs swiftc, codesign and hdiutil)
   package:
-    needs: [elf, tools, tools-mac]
-    # tools-mac is opt-in: "skipped" is fine
-    if: ${{ !cancelled() && needs.elf.result == 'success' && needs.tools.result == 'success' && (needs.tools-mac.result == 'success' || needs.tools-mac.result == 'skipped') }}
+    needs: [elf, tools]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -448,16 +493,43 @@ jobs:
           path: game/port3ds
       - uses: actions/download-artifact@v4
         with:
-          pattern: tools-*
+          name: tools-win
           path: tools-in
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: tools-linux
+          path: tools-in
       - name: Check the ELF's .3dsx relocations and the shaders
         working-directory: game/port3ds
         run: |
           python3 -I ../engine/tools/check3dsx.py ctw-port.3dsx
           python3 -I ../engine/tools/checkshader.py build/*.shbin
+      - name: The stations pack (only when the repository variable STATIONS_PACK_SHA256 is set)
+        if: ${{ vars.STATIONS_PACK_SHA256 != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}          # contents: read (the workflow's permission) reads a release of this repository
+          GH_REPO: ${{ github.repository }}
+        run: |
+          case "$STATIONS_PACK_SHA256" in
+              *[!0-9a-f]*) echo "::error::STATIONS_PACK_SHA256 must be 64 lower-case hex digits"; exit 1 ;;
+          esac
+          if [ "${#STATIONS_PACK_SHA256}" != 64 ]; then
+              echo "::error::STATIONS_PACK_SHA256 must be 64 lower-case hex digits"; exit 1
+          fi
+          mkdir -p pack-in
+          gh release download stations-pack --pattern stations-pack.tar --dir pack-in
+          got=$(shasum -a 256 pack-in/stations-pack.tar | cut -d' ' -f1)
+          if [ "$got" != "$STATIONS_PACK_SHA256" ]; then
+              echo "::error::stations-pack.tar: SHA-256 $got, the repository variable says $STATIONS_PACK_SHA256"; exit 1
+          fi
+          python3 -I builder/ctw.py stations-pack --check pack-in/stations-pack.tar
+          echo "STATIONS_PACK=$PWD/pack-in/stations-pack.tar" >> "$GITHUB_ENV"
+          echo "::notice::the packages of this run carry the stations pack (third-party music)"
       - name: Assemble the packages
         run: |
+          # with the stations pack: files/stations, checked by bundle against the pack's index.json
+          pack_opt=()
+          if [ -n "${STATIONS_PACK:-}" ]; then pack_opt=(--stations-pack "$STATIONS_PACK"); fi
           case "$GITHUB_REF" in
               refs/tags/v*) ver=$GITHUB_REF_NAME ;;
               *) ver=dev-$(printf %s "$GITHUB_SHA" | cut -c1-7) ;;
@@ -467,13 +539,27 @@ jobs:
           esac
           mkdir -p dist dl
           for t in tools-in/tools-*.tar; do tar -xf "$t" -C tools-in; done
-          for os in win linux mac; do
-              if [ ! -d "tools-in/$os/bin" ]; then echo "no tools for $os: no package"; continue; fi
+          for os in win linux; do
+              # top level: the launcher, README.txt and the folder files (the builder, its tools, Python, licences)
               out="stage/$os/CTW-Builder"
-              python3 -I builder/ctw.py bundle "$out" --platform "$os" --public --tools "tools-in/$os/bin" --tag "$ver"
-              mkdir -p "$out/licenses"
+              if [ "$os" = win ]; then
+                  python3 -I builder/ctw.py bundle "$out" --platform win --public --tools tools-in/win/bin --tag "$ver" \
+                    --launcher "tools-in/win/CTW Builder.exe" ${pack_opt[@]+"${pack_opt[@]}"}
+                  want="CTW Builder.exe|README.txt|files|"
+              else
+                  python3 -I builder/ctw.py bundle "$out" --platform "$os" --public --tools "tools-in/$os/bin" --tag "$ver" \
+                    ${pack_opt[@]+"${pack_opt[@]}"}
+                  want="README.txt|ctw-builder.sh|files|"
+              fi
+              got=$(ls -A "$out" | LC_ALL=C sort | tr '\n' '|')
+              if [ "$got" != "$want" ]; then
+                  echo "::error::the $os package's top level is '$got', expected '$want'"; exit 1
+              fi
+              test -f "$out/files/ctw.py"
+              test -f "$out/files/app/server.py"
+              mkdir -p "$out/files/licenses"
               for f in "tools-in/$os/licenses"/*; do
-                  if [ ! -e "$out/licenses/$(basename "$f")" ]; then cp "$f" "$out/licenses/"; fi
+                  if [ ! -e "$out/files/licenses/$(basename "$f")" ]; then cp "$f" "$out/files/licenses/"; fi
               done
               if [ "$os" = win ]; then
                   curl -fsSL --retry 3 -o dl/pyembed.zip "$PYEMBED_URL"
@@ -485,15 +571,44 @@ jobs:
                           echo "::error::pyembed.zip: SHA-256 $got, pinned: $PYEMBED_SHA256"; exit 1
                       fi
                   fi
-                  mkdir -p "$out/python"
-                  unzip -q -o dl/pyembed.zip -d "$out/python"
-                  test -f "$out/python/python.exe"
+                  mkdir -p "$out/files/python"
+                  unzip -q -o dl/pyembed.zip -d "$out/files/python"
+                  test -f "$out/files/python/python.exe"         # files/CTW Builder.bat (the fallback, a console)
+                  test -f "$out/files/python/pythonw.exe"        # CTW Builder.exe starts this one
+                  if [ ! -f "$out/files/python/LICENSE.txt" ]; then
+                      echo "::error::the embeddable Python has no LICENSE.txt: its licence must be in the package"; exit 1
+                  fi
+                  cp "$out/files/python/LICENSE.txt" "$out/files/licenses/python-LICENSE.txt"
               fi
-              # nothing made from the game, no save, no build output, no developer's path may be in a package
-              bad=$(find "$out" -type f \( -iname '*.nds' -o -iname '*.sav' -o -iname '*.iso' -o -iname '*.cia' \
+              # nothing made from the game, no save, no build output, no developer's path may be in a package.
+              # Mod audio: only the stations pack, only in files/stations, only when it was asked for - that folder
+              # is checked on its own (exactly index.json and its seven files), everything else as always
+              if [ -n "${STATIONS_PACK:-}" ]; then
+                  python3 -I builder/ctw.py stations-pack --check "$out/files/stations"
+                  got=$(ls -A "$out/files/stations" | LC_ALL=C sort | tr '\n' '|')
+                  want_pack="DFA.at3|RADIO1.at3|RADIO2.at3|RADIO3.at3|RADIO4.at3|RADIO5.at3|TOTH.at3|index.json|"
+                  if [ "$got" != "$want_pack" ]; then
+                      echo "::error::files/stations of the $os package holds '$got', expected '$want_pack'"; exit 1
+                  fi
+                  pack_path="$out/files/stations"
+              else
+                  pack_path="$out/no-such-folder"
+              fi
+              bad=$(find "$out" -path "$pack_path" -prune -o \( -type f \( -iname '*.nds' -o -iname '*.sav' \
+                  -o -iname '*.iso' -o -iname '*.cia' \
                   -o -iname '*.3dsx' -o -iname '*.bnr' -o -iname '*.ctwa' -o -iname '*.at3' -o -iname '*.wad' \
-                  -o -name 'rom_delta.bin' -o -name 'ctw_prep*' -o -name 'splash.bin' -o -name 'symbols.csv' \) -print)
+                  -o -name 'rom_delta.bin' -o -name 'ctw_prep*' -o -name 'splash.bin' -o -name 'symbols.csv' \) \
+                  -o -name 'stations' -o -name 'mods' \) -print)
               if [ -n "$bad" ]; then echo "::error::private files in the $os package:"; echo "$bad"; exit 1; fi
+              python3 -I - "$out/files/data/bundle.json" "${STATIONS_PACK:+on}" <<'EOF'
+          import json, sys
+          d = json.load(open(sys.argv[1], encoding="utf-8"))
+          want = (True, list(range(36, 43))) if sys.argv[2:] == ["on"] else (False, [])
+          if d.get("public") is not True or d.get("private") or (d.get("stations_pack"), d.get("stations")) != want:
+              sys.exit(f"bundle.json: public {d.get('public')}, private {d.get('private')}, stations_pack "
+                       f"{d.get('stations_pack')}, stations {d.get('stations')}; expected stations_pack, stations = {want}")
+          print(f"bundle.json: public, stations_pack {want[0]}, stations {want[1]}")
+          EOF
               bad=$(grep -r -I -l -E '/(Users|Volumes)/' --exclude-dir=bin --exclude-dir=python "$out" || true)
               if [ -n "$bad" ]; then echo "::error::a local path in the $os package:"; echo "$bad"; exit 1; fi
               if [ "$os" = win ]; then
@@ -527,18 +642,10 @@ jobs:
           retention-days: 5
           compression-level: 0
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: package-mac
-          path: dist/*-mac.tar.gz
-          retention-days: 5
-          compression-level: 0
-          if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------- the packages, unpacked, on each OS
   test:
     needs: package
-    if: ${{ !cancelled() && needs.package.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -569,32 +676,146 @@ jobs:
         run: |
           if [ "${{ matrix.os }}" = win ]; then
               python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall('pkg')" pkg/*-win.zip
-              echo "PY=pkg/CTW-Builder/python/python.exe" >> "$GITHUB_ENV"     # the package's own Python
+              echo "PY=pkg/CTW-Builder/files/python/python.exe" >> "$GITHUB_ENV"     # the package's own Python
               echo "EXE=.exe" >> "$GITHUB_ENV"
+              test -f "pkg/CTW-Builder/CTW Builder.exe"
+              test -f "pkg/CTW-Builder/files/CTW Builder.bat"
+              test -f pkg/CTW-Builder/files/python/pythonw.exe
+              test -s pkg/CTW-Builder/files/licenses/python-LICENSE.txt
           else
               tar -xzf pkg/*-linux.tar.gz -C pkg
               echo "PY=python3" >> "$GITHUB_ENV"
               echo "EXE=" >> "$GITHUB_ENV"
+              test -x pkg/CTW-Builder/ctw-builder.sh
           fi
-          ls -l pkg/CTW-Builder pkg/CTW-Builder/bin
-          test -f pkg/CTW-Builder/ctw.py
+          ls -l pkg/CTW-Builder pkg/CTW-Builder/files pkg/CTW-Builder/files/bin pkg/CTW-Builder/files/licenses
+          test -s pkg/CTW-Builder/README.txt
+          test -f pkg/CTW-Builder/files/ctw.py
+          test -s pkg/CTW-Builder/files/licenses/THIRD_PARTY.txt
       - name: Unit tests (skip what needs the ROM)
         run: |
           "$PY" -I -X utf8 --version
           "$PY" -I -X utf8 -m unittest discover -s builder/tests -v
       - name: The window's server
         run: |
-          "$PY" -I -X utf8 pkg/CTW-Builder/app/server.py --selftest
+          "$PY" -I -X utf8 pkg/CTW-Builder/files/app/server.py --selftest | tee server-selftest.txt
+          grep -q 'selftest ok' server-selftest.txt
+          # the stations pack is inside exactly when the repository variable asks for it
+          if [ -n "$STATIONS_PACK_SHA256" ]; then
+              grep -q -F 'embedded [36, 37, 38, 39, 40, 41, 42]' server-selftest.txt
+              "$PY" -I -X utf8 pkg/CTW-Builder/files/ctw.py stations-pack --check pkg/CTW-Builder/files/stations
+          else
+              grep -q -F 'embedded none' server-selftest.txt
+              if [ -e pkg/CTW-Builder/files/stations ]; then
+                  echo "::error::files/stations is in a package made without the stations pack"; exit 1
+              fi
+          fi
       - name: Builder self-check
         run: |
-          "$PY" -I -X utf8 pkg/CTW-Builder/ctw.py selfcheck
+          "$PY" -I -X utf8 pkg/CTW-Builder/files/ctw.py selfcheck
+      - name: The launcher starts the builder, and the builder ends when told (no window)
+        timeout-minutes: 5         # a launcher that shows a message box would wait for a click for ever
+        run: |
+          # CTW_BUILDER_NO_OPEN=1: no browser window.  The builder notes itself in running.json of its settings
+          # folder (here a folder of this job), answers on 127.0.0.1, and "quit" ends it
+          cat > ctw_smoke.py <<'EOF'
+          import json, subprocess, sys, time, urllib.request
+          from pathlib import Path
+          what, folder = sys.argv[1], Path(sys.argv[2])
+          note, log, first = folder / "running.json", folder / "builder.log", folder / "smoke-first.json"
+
+          def log_text():
+              try:
+                  return log.read_text(encoding="utf-8", errors="replace")
+              except OSError:
+                  return ""
+
+          def fail(text):
+              sys.exit(f"launcher smoke test ({what}): {text}\n--- builder.log:\n{log_text()[-3000:]}")
+
+          def wait(test, secs, text):
+              end = time.time() + secs
+              while time.time() < end:
+                  got = test()
+                  if got:
+                      return got
+                  time.sleep(0.25)
+              fail(text)
+
+          def read():
+              try:
+                  d = json.loads(note.read_text(encoding="utf-8"))
+              except (OSError, ValueError):
+                  return None
+              return d if isinstance(d, dict) and d.get("port") and d.get("token") and d.get("pid") else None
+
+          def post(d, name):
+              req = urllib.request.Request(f"http://127.0.0.1:{d['port']}/{d['token']}/api/{name}", data=b"{}",
+                                           headers={"Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=10) as r:
+                  return json.loads(r.read().decode("utf-8"))
+
+          def windows_has(pid):                                 # elsewhere the shell waits for its own child
+              out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], capture_output=True)
+              return f'"{pid}"'.encode() in out.stdout
+
+          if what == "started":
+              d = wait(read, 40, f"no {note} after 40 s: the builder did not start")
+              got = post(d, "status")
+              if got.get("running") is not False:
+                  fail(f"status answered {got}")
+              first.write_text(json.dumps(d), encoding="utf-8")
+              print(f"started: pid {d['pid']}, port {d['port']}, status ok")
+          elif what == "again":
+              d = json.loads(first.read_text(encoding="utf-8"))
+              wait(lambda: any(s in log_text() for s in ("уже запущен", "already running")), 30, "a second start did not report the running builder")
+              if read() != d:
+                  fail(f"running.json changed after a second start: {read()} (was {d})")
+              if post(d, "status").get("running") is not False:
+                  fail("the first builder does not answer after a second start")
+              print("a second start found the running builder and ended")
+          elif what == "quit":
+              d = json.loads(first.read_text(encoding="utf-8"))
+              got = post(d, "quit")
+              if got != {"ok": True}:
+                  fail(f"quit answered {got}")
+              wait(lambda: not note.exists(), 20, "running.json is still there 20 s after quit")
+              if sys.platform == "win32":
+                  wait(lambda: not windows_has(d["pid"]), 20, f"process {d['pid']} is still there 20 s after quit")
+              wait(lambda: any(s in log_text() for s in ("завершил работу", "has finished")), 10, "builder.log has no closing line")
+              print("quit: running.json removed, the builder ended")
+              print(log_text())
+          EOF
+          export CTW_BUILDER_NO_OPEN=1
+          mkdir ctw-settings
+          if [ "${{ matrix.os }}" = win ]; then
+              export APPDATA="$(cygpath -w "$PWD/ctw-settings")"
+              folder="ctw-settings/CTW Builder"
+              "pkg/CTW-Builder/CTW Builder.exe"                  # starts files\python\pythonw.exe and ends at once
+          else
+              export XDG_CONFIG_HOME="$PWD/ctw-settings"
+              folder="ctw-settings/ctw-builder"
+              sh pkg/CTW-Builder/ctw-builder.sh > /dev/null 2>&1 &
+              bg=$!
+          fi
+          "$PY" -I -X utf8 ctw_smoke.py started "$folder"
+          if [ "${{ matrix.os }}" = win ]; then
+              "pkg/CTW-Builder/CTW Builder.exe"
+          else
+              sh pkg/CTW-Builder/ctw-builder.sh > /dev/null 2>&1
+          fi
+          "$PY" -I -X utf8 ctw_smoke.py again "$folder"
+          "$PY" -I -X utf8 ctw_smoke.py quit "$folder"
+          if [ "${{ matrix.os }}" != win ]; then
+              wait "$bg"                                         # the launcher's process: ended, exit code 0
+          fi
       - name: The tools run on this OS
         run: |
-          bin=pkg/CTW-Builder/bin
+          bin=pkg/CTW-Builder/files/bin
           "$bin/makerom$EXE" > makerom.txt 2>&1 || true        # no arguments: prints its usage, exit code not 0
           head -n 3 makerom.txt
           grep -q -i 'makerom' makerom.txt
-          "$PY" -I -X utf8 -c "import sys, tempfile; sys.path.insert(0, sys.argv[1]); from ctwbuild import banner; banner.template(sys.argv[2], tempfile.mkdtemp()); print('bannertool template: SHA-256 ok')" pkg/CTW-Builder "$bin/bannertool$EXE"
+          "$PY" -I -X utf8 -c "import sys, tempfile; sys.path.insert(0, sys.argv[1]); from ctwbuild import banner; banner.template(sys.argv[2], tempfile.mkdtemp()); print('bannertool template: SHA-256 ok')" pkg/CTW-Builder/files "$bin/bannertool$EXE"
           "$bin/dspenc$EXE" 2 32000 1 out.ctwa < selftest/test.pcm
           got=$("$PY" -I -X utf8 -c "import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest())" out.ctwa | tr -d ' \r\n')
           want=$(tr -d ' \r\n' < selftest/dspenc.sha256)
@@ -622,38 +843,193 @@ jobs:
           print(f"ffmpeg: trim exact, resample {n} samples (expected about {want})")
           EOF
 
-  # --------------------------------------------------------------------------------- a tag: draft release, by hand
-  test-mac:
-    needs: [tools-mac, package]
-    if: ${{ !cancelled() && needs.tools-mac.result == 'success' && needs.package.result == 'success' }}
+  # ---------------------------------------------------------------------- the macOS app and its .dmg (opt-in)
+  # "CTW Builder.app": the SwiftUI window (builder/macapp), the engine, the four tools and a Python of its own
+  app-mac:
+    needs: [elf, tools-mac]
+    if: ${{ !cancelled() && needs.elf.result == 'success' && needs.tools-mac.result == 'success' }}
     runs-on: macos-latest          # arm64
-    timeout-minutes: 15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash                # with pipefail: a failed self-test behind "| tee" fails the step
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          name: elf
+          path: game/port3ds
+      - uses: actions/download-artifact@v4
+        with:
+          name: tools-mac
+          path: tools-in
+      - name: The tools and the pinned Python
+        run: |
+          case "$GITHUB_REF" in
+              refs/tags/v*) ver=$GITHUB_REF_NAME ;;
+              *) ver=dev-$(printf %s "$GITHUB_SHA" | cut -c1-7) ;;
+          esac
+          case "$ver" in
+              *[!A-Za-z0-9._-]*) echo "::error::tag '$ver': letters, digits, dot, dash and underscore only"; exit 1 ;;
+          esac
+          echo "VER=$ver" >> "$GITHUB_ENV"
+          tar -xf tools-in/tools-mac.tar -C tools-in
+          ls -l tools-in/mac/bin tools-in/mac/licenses
+          fetch() {                                   # as in job tools
+              curl -fsSL --retry 3 -o "$2" "$1"
+              got=$(shasum -a 256 "$2" | cut -d' ' -f1)
+              if [ "$got" = "$3" ]; then
+                  echo "$2: SHA-256 ok"
+              elif [ "${3#TODO}" != "$3" ] && [ "$ALLOW_UNPINNED" = "true" ]; then
+                  echo "::warning::$2 has no pinned SHA-256 yet; this download: $got (docs/CI.md)"
+              else
+                  echo "::error::$2: SHA-256 $got, pinned: $3"
+                  return 1
+              fi
+          }
+          case "$PYSTANDALONE_URL" in
+              TODO*) echo "::error::PYSTANDALONE_URL is not set (docs/CI.md, Filling the hashes)"; exit 1 ;;
+          esac
+          mkdir -p dl py
+          fetch "$PYSTANDALONE_URL" dl/python.tar.gz "$PYSTANDALONE_SHA256"
+          tar -xzf dl/python.tar.gz -C py
+          test -x py/python/bin/python3
+          pyver=$(py/python/bin/python3 -I -B -c 'import platform; print(platform.python_version())')
+          echo "the app's Python: $pyver"
+          {
+              echo "Also in the app, Contents/Resources/python: Python $pyver (CPython, a python-build-standalone build),"
+              echo "without the parts the builder does not use: $PYSTANDALONE_URL"
+              echo "(PSF licence: python-LICENSE.txt here; the libraries that build carries: see python-build-standalone)"
+          } >> tools-in/mac/licenses/THIRD_PARTY.txt
+      - name: The stations pack (only when the repository variable STATIONS_PACK_SHA256 is set)
+        if: ${{ vars.STATIONS_PACK_SHA256 != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}          # contents: read (the workflow's permission) reads a release of this repository
+          GH_REPO: ${{ github.repository }}
+        run: |
+          case "$STATIONS_PACK_SHA256" in
+              *[!0-9a-f]*) echo "::error::STATIONS_PACK_SHA256 must be 64 lower-case hex digits"; exit 1 ;;
+          esac
+          if [ "${#STATIONS_PACK_SHA256}" != 64 ]; then
+              echo "::error::STATIONS_PACK_SHA256 must be 64 lower-case hex digits"; exit 1
+          fi
+          mkdir -p pack-in
+          gh release download stations-pack --pattern stations-pack.tar --dir pack-in
+          got=$(shasum -a 256 pack-in/stations-pack.tar | cut -d' ' -f1)
+          if [ "$got" != "$STATIONS_PACK_SHA256" ]; then
+              echo "::error::stations-pack.tar: SHA-256 $got, the repository variable says $STATIONS_PACK_SHA256"; exit 1
+          fi
+          python3 -I builder/ctw.py stations-pack --check pack-in/stations-pack.tar
+          echo "STATIONS_PACK=$PWD/pack-in/stations-pack.tar" >> "$GITHUB_ENV"
+          echo "::notice::the packages of this run carry the stations pack (third-party music)"
+      - name: Build CTW Builder.app and the .dmg
+        run: |
+          /usr/bin/swiftc --version
+          pack_opt=()
+          if [ -n "${STATIONS_PACK:-}" ]; then pack_opt=(--stations-pack "$STATIONS_PACK"); fi
+          # ctw.py app --public: tools and Python from the given folders only, no rom_delta.bin, no radio-mod audio
+          # except the stations pack when it was fetched above; it signs ad-hoc, verifies, runs the app's
+          # --selftest and refuses a private file or a path of this runner
+          python3 -I builder/ctw.py app stage --public --tools tools-in/mac/bin --python py/python \
+            --licenses tools-in/mac/licenses --tag "$VER" --dmg ${pack_opt[@]+"${pack_opt[@]}"}
+          ls -l stage
+          test -d "stage/CTW Builder.app"
+          test -f "stage/CTW-Builder-$VER-mac.dmg"
+      - name: The app - signature, self-test on its own Python, licences
+        run: |
+          app="stage/CTW Builder.app"
+          codesign --verify --strict --deep --verbose=2 "$app"
+          lipo -archs "$app/Contents/MacOS/CTW Builder"
+          # the runner has a python3 of its own: the self-test must have run on the app's
+          "$app/Contents/MacOS/CTW Builder" --selftest --require-bundled-python | tee selftest.txt
+          grep -q 'selftest ok' selftest.txt
+          grep -q -F 'CTW Builder.app/Contents/Resources/python/bin/python3' selftest.txt
+          grep -q -F 'public app' selftest.txt
+          if [ -n "${STATIONS_PACK:-}" ]; then
+              grep -q -F 'embedded stations [36, 37, 38, 39, 40, 41, 42] (stations pack)' selftest.txt
+          else
+              grep -q -F 'embedded stations [],' selftest.txt
+          fi
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CTWBuilderPublic' "$app/Contents/Info.plist")" = true
+          ls -l "$app/Contents/Helpers" "$app/Contents/Resources/licenses"
+          for f in THIRD_PARTY.txt python-LICENSE.txt ffmpeg-COPYING.LGPLv2.1 ffmpeg-BUILD.txt; do
+              if [ ! -s "$app/Contents/Resources/licenses/$f" ]; then
+                  echo "::error::Contents/Resources/licenses/$f is not in the app"; exit 1
+              fi
+          done
+          # the engine's own check of the tools, on the app's Python (-B: nothing is written into the signed app)
+          "$app/Contents/Resources/python/bin/python3" -I -B -X utf8 "$app/Contents/Resources/engine/ctw.py" selfcheck
+          if [ -n "$(find "$app" -name __pycache__ -print)" ]; then
+              echo "::error::something wrote __pycache__ into the signed app"; exit 1
+          fi
+          codesign --verify --strict --deep "$app"
+      - name: Nothing private, no local path in the app
+        run: |
+          app="stage/CTW Builder.app"
+          # mod audio: only the stations pack, only in Contents/Resources/stations, only when it was asked for
+          if [ -n "${STATIONS_PACK:-}" ]; then
+              python3 -I builder/ctw.py stations-pack --check "$app/Contents/Resources/stations"
+              pack_path="$app/Contents/Resources/stations"
+          else
+              pack_path="$app/no-such-folder"
+          fi
+          bad=$(find "$app" -path "$pack_path" -prune -o \( -iname '*.nds' -o -iname '*.sav' -o -iname '*.iso' \
+              -o -iname '*.cia' \
+              -o -iname '*.3dsx' -o -iname '*.bnr' -o -iname '*.ctwa' -o -iname '*.at3' -o -iname '*.wad' \
+              -o -name 'rom_delta.bin' -o -name 'ctw_prep*' -o -name 'splash.bin' -o -name 'symbols.csv' \
+              -o -name 'stations' -o -name 'mods' \) -print)
+          if [ -n "$bad" ]; then echo "::error::private files in the app:"; echo "$bad"; exit 1; fi
+          bad=$(grep -r -I -l -E '/(Users|Volumes)/' --exclude-dir=Helpers --exclude-dir=python "$app" || true)
+          if [ -n "$bad" ]; then echo "::error::a local path in the app:"; echo "$bad"; exit 1; fi
+          python3 -I - "$app/Contents/Resources/engine/data/bundle.json" "${STATIONS_PACK:+on}" <<'EOF'
+          import json, sys
+          d = json.load(open(sys.argv[1], encoding="utf-8"))
+          want = (True, list(range(36, 43))) if sys.argv[2:] == ["on"] else (False, [])
+          if d.get("public") is not True or d.get("private") or (d.get("stations_pack"), d.get("stations")) != want:
+              sys.exit(f"bundle.json is not this public app's: public {d.get('public')}, private {d.get('private')}, "
+                       f"stations_pack {d.get('stations_pack')}, stations {d.get('stations')}; expected {want}")
+          print(f"bundle.json: public, tools {sorted(d['tools'])}, python {d['python']['version']}, "
+                f"stations_pack {want[0]}")
+          EOF
+      - name: Unit tests and the window server's self-test on the Python the app carries
+        run: |
+          # the unpacked tree, not the app's copy: a test that starts Python without -B must not write into the app
+          py="$PWD/py/python/bin/python3"
+          "$py" -I -X utf8 --version
+          "$py" -I -X utf8 -m unittest discover -s builder/tests
+          "$py" -I -X utf8 builder/app/server.py --selftest
+      - name: The .dmg, mounted read-only
+        run: |
+          dmg="stage/CTW-Builder-$VER-mac.dmg"
+          mnt="$RUNNER_TEMP/ctw-dmg"
+          mkdir -p "$mnt"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          trap 'hdiutil detach "$mnt" > /dev/null || hdiutil detach -force "$mnt" || true' EXIT
+          ls -la "$mnt"
+          got=$(ls "$mnt" | LC_ALL=C sort | tr '\n' '|')
+          if [ "$got" != "Applications|CTW Builder.app|" ]; then
+              echo "::error::the .dmg holds '$got', expected the app and the link to Applications"; exit 1
+          fi
+          test "$(readlink "$mnt/Applications")" = /Applications
+          codesign --verify --strict --deep "$mnt/CTW Builder.app"
+          "$mnt/CTW Builder.app/Contents/MacOS/CTW Builder" --selftest --require-bundled-python | tee selftest-dmg.txt
+          grep -q 'selftest ok' selftest-dmg.txt
+          grep -q -F 'ctw-dmg/CTW Builder.app/Contents/Resources/python/bin/python3' selftest-dmg.txt
+          mkdir dist
+          cp "$dmg" dist/
+          (cd dist && shasum -a 256 *)
+      - uses: actions/upload-artifact@v4
+        with:
           name: package-mac
-          path: pkg
-      - name: Unpack
-        run: |
-          tar -xzf pkg/*-mac.tar.gz -C pkg
-          ls -l pkg/CTW-Builder pkg/CTW-Builder/bin
-          test -f pkg/CTW-Builder/ctw.py
-          test -x "pkg/CTW-Builder/CTW Builder.command"
-      - name: Unit tests (skip what needs the ROM)
-        run: |
-          python3 -I -X utf8 --version
-          python3 -I -X utf8 -m unittest discover -s builder/tests
-      - name: The window's server
-        run: |
-          python3 -I -X utf8 pkg/CTW-Builder/app/server.py --selftest
-      - name: Builder self-check
-        run: |
-          python3 -I -X utf8 pkg/CTW-Builder/ctw.py selfcheck
+          path: dist/*-mac.dmg
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: error
 
+  # --------------------------------------------------------------------------------- a tag: draft release, by hand
   release:
-    needs: [package, test, test-mac]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.package.result == 'success' && needs.test.result == 'success' && needs.test-mac.result == 'success' }}
+    needs: [package, test, app-mac]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.package.result == 'success' && needs.test.result == 'success' && needs.app-mac.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -674,9 +1050,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l dist
+          ls dist/*-win.zip dist/*-linux.tar.gz dist/*-mac.dmg
+          pack_note=""
+          if [ -n "$STATIONS_PACK_SHA256" ]; then
+              pack_note=" These packages carry seven radio stations of a third-party fan mod (the stations pack): they are for this private repository only and must not be published."
+          fi
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
               gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
               gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "CTW Builder $GITHUB_REF_NAME" \
-                --notes "Builder packages made by the build workflow. The game is not included: the builder needs your own .nds. The ffmpeg-*.tar.xz file is the source of the ffmpeg program inside the packages (LGPL)."
+                --notes "CTW Builder made by the build workflow: a .zip for Windows, a .tar.gz for Linux, a .dmg with the app for macOS (Apple Silicon). The game is not included: the builder needs your own .nds. The ffmpeg-*.tar.xz file is the source of the ffmpeg program inside the packages (LGPL).$pack_note"
           fi

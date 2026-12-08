@@ -23,8 +23,8 @@ from pathlib import Path
 
 from PIL import Image
 
-# file number -> (label, plate colour); the labels are the station names of tools/audio/stations_test30.txt,
-# shortened to fit
+# file number -> (label, plate colour); the labels are the station names of tools/audio/stations_test30.txt
+# (30..42) and of builder/profiles/default.json (43..46), shortened to fit
 STATIONS = {
     30: ('ANVIL', (150, 40, 40)),
     31: ('CHINA', (200, 60, 30)),
@@ -39,6 +39,11 @@ STATIONS = {
     40: ('JOURNEY', (40, 150, 160)),
     41: ('CLASSIC', (160, 110, 60)),
     42: ('JNR', (120, 30, 90)),
+    # the four long mod stations (builder profile optional_stations, named 2026-12-08)
+    43: ('BROKER', (90, 110, 30)),
+    44: ('VICE FM', (190, 40, 130)),
+    45: ('K109', (95, 70, 210)),
+    46: ('LIB ROCK', (125, 50, 15)),
 }
 
 # plate colours for stations added with --add (by file number)
