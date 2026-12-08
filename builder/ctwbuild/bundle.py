@@ -42,6 +42,10 @@ and fails rather than leave one in) - with ONE exception, --stations-pack DIR_OR
 bundle.json then says "stations_pack": true and the slots, and the check accepts exactly that folder with exactly
 the listed files.  That music is third-party: the option is for packages given out while the repository is
 private; leave it out and the folder has no mod audio (win and linux only: the Mac product is the app).
+The other exception is --rom-delta FILE: the ROM delta (rom_delta.bin, 2 KB of XOR bytes made from the game's data,
+rom.py read_delta checks it) goes to ENGINE/data/rom_delta.bin, bundle.json says "rom_delta": true, and the check
+accepts exactly that one file at exactly that place - so the package takes an encrypted dump too.  It is game-derived:
+the option is for packages given out while the repository is private (win and linux only, like --stations-pack).
 A public folder never gets the working note BUILDER_RU.md (it names the developer's own files and test rounds,
 and describes the Mac app).  Its tool programs come from --tools ONLY: the project's own tools/ are
 never taken (they were made on the developer's computer for the developer: locally compiled programs with its
@@ -59,7 +63,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import exe, stationpack
+from . import exe, rom, stationpack
 
 B = Path(__file__).resolve().parents[1]
 ROOT = B.parent
@@ -194,6 +198,7 @@ WHAT IS NEEDED
 - an image of the PSP version, .iso - optional (music of better quality and the 6 PSP stations);
 - a radio mod folder - optional ({mod_need});
 - dspfirm.cdc from your console - optional (sound firmware).
+{dump}
 {not_inside} Everything is done on this computer, nothing is sent to the internet.
 
 WHAT IS INSIDE
@@ -216,6 +221,7 @@ README_PKG_RU = """CTW Builder - сборщик порта GTA Chinatown Wars д
 - образ PSP-версии .iso - по желанию (музыка лучшего качества и 6 станций PSP);
 - папка радио-мода - по желанию ({mod_need});
 - dspfirm.cdc с вашей консоли - по желанию (звуковая прошивка).
+{dump}
 {not_inside} Всё делается на этом компьютере, в интернет ничего не отправляется.
 
 ЧТО ВНУТРИ
@@ -301,6 +307,13 @@ PKG_MOD = {
                "Сторонняя музыка: в папке files{sep}stations лежат семь радиостанций фанатского радио-мода (станции "
                "GTA IV / EFLC), без изменений. Страница мода: " + stationpack.audio.MOD_PAGE + "\n")),
 }
+# the README's line about the forms of the dump the package takes: (without the ROM delta, with it), (English, Russian)
+PKG_DUMP = (("The game file must be a decrypted dump (.nds, or a .zip with it): a \"regular\" (encrypted) dump is not "
+             "taken by this package.",
+             "Файл игры должен быть расшифрованным дампом (.nds или .zip с ним): «обычный» (зашифрованный) дамп этот "
+             "пакет не принимает."),
+            ("The game file may be a \"regular\" (encrypted) or a decrypted dump (.nds, or a .zip with it).",
+             "Файл игры может быть «обычным» (зашифрованным) или расшифрованным дампом (.nds или .zip с ним)."))
 README_WIDTH = 100
 
 
@@ -313,10 +326,10 @@ def readme_name(platform):
     return "ПРОЧТИ.txt" if platform == "mac" else "README.txt"
 
 
-def package_readme(platform, kind, launcher, tag, made, public, absent, guide, pack=False):
+def package_readme(platform, kind, launcher, tag, made, public, absent, guide, pack=False, delta=False):
     """README.txt of a win / linux folder: English, a rule, Russian; lines of README_WIDTH at most.  kind:
     PKG_START's key; absent: the programs files/bin lacks; guide: the guide's file name in files/ or None; pack:
-    the stations pack is in files/stations"""
+    the stations pack is in files/stations; delta: files/data/rom_delta.bin is in a public package"""
     sep = "\\" if platform == "win" else "/"
     halves = []
     for i, text in enumerate((README_PKG_EN, README_PKG_RU)):
@@ -345,7 +358,7 @@ def package_readme(platform, kind, launcher, tag, made, public, absent, guide, p
                        "игры) и, возможно, тестовое сохранение.\n")
         halves.append(text.format(
             tag=tag, made=made, start=PKG_START[kind][i], check=PKG_CHECK[platform][i], launcher=launcher, sep=sep,
-            ffmpeg=ffmpeg, tools=tools, private=private,
+            ffmpeg=ffmpeg, tools=tools, private=private, dump=PKG_DUMP[bool(delta)][i],
             **{k: v[bool(pack)][i].format(sep=sep) for k, v in PKG_MOD.items()},
             guide=("" if not guide else f"The full guide: files{sep}{guide}\n" if en else
                    f"Подробное руководство (на английском): files{sep}{guide}\n")))
@@ -361,14 +374,15 @@ def host_platform(name=None):
     return "mac" if name == "darwin" else "win" if name in ("win32", "cygwin") else "linux"
 
 
-def private_left(out, pack=None):
+def private_left(out, pack=None, delta=None):
     """the files and folders of the folder out a public one must not hold (PRIVATE_NAMES / PRIVATE_SUFFIXES),
     as sorted relative paths.  pack: the relative path of the embedded stations pack (stationpack.py) when one was
-    given - that folder and the files its index.json lists are then accepted there, and nowhere else"""
+    given - that folder and the files its index.json lists are then accepted there, and nowhere else.  delta: the
+    relative path of the ROM delta (--rom-delta) - that one file is accepted at that place, and nowhere else"""
     out = Path(out)
-    ok = set()
+    ok = {delta} if delta and (out / delta).is_file() and not (out / delta).is_symlink() else set()
     if pack and not (out / pack).is_symlink():
-        ok = {pack} | {f"{pack}/{n}" for n in stationpack.listed(out / pack)}
+        ok |= {pack} | {f"{pack}/{n}" for n in stationpack.listed(out / pack)}
     return sorted(rel for p in out.rglob("*") for rel in [p.relative_to(out).as_posix()]
                   if rel not in ok and (p.name in PRIVATE_NAMES or p.is_symlink() and rel.startswith(f"{pack}/")
                                         or (p.is_file() and p.suffix.lower() in PRIVATE_SUFFIXES)))
@@ -401,11 +415,13 @@ def not_free(p):
     return sorted(m.decode("ascii") for m in found)
 
 
-def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_exe=None, stations_pack=None):
+def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_exe=None, stations_pack=None,
+         rom_delta=None):
     """write the folder; returns lines to print.  platform: mac / win / linux (default: this system); public: a
     folder without anything private (the module's text); tools_dir: where that platform's tool programs are;
     launcher_exe (win only): the compiled "CTW Builder.exe" - without it the .bat is the top level's launcher;
-    stations_pack (public only): the embedded stations pack, a folder or a tar (stationpack.py) -> ENGINE/stations"""
+    stations_pack (public only): the embedded stations pack, a folder or a tar (stationpack.py) -> ENGINE/stations;
+    rom_delta (public only): a rom_delta.bin file (rom.read_delta checks it) -> ENGINE/data/rom_delta.bin"""
     platform = platform or host_platform()
     if platform not in PLATFORMS:
         raise BundleError(f"--platform {platform}: want one of {', '.join(PLATFORMS)}")
@@ -427,8 +443,20 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
         raise BundleError(f"--launcher {launcher_exe}: no such file")
     if stations_pack and not public:
         raise BundleError("--stations-pack is for --public only: a private folder takes the user's own mod folder")
+    if rom_delta and not public:
+        raise BundleError("--rom-delta is for --public only: a private folder takes data/rom_delta.bin of the project")
     eng = engine_dir(out, platform)                         # the builder's own folder
     index = []
+    if rom_delta:                                           # checked before anything is removed or written
+        if platform == "mac":
+            raise BundleError("--rom-delta goes with --platform win or linux: the Mac package is the app "
+                              "(ctw.py app --public --rom-delta)")
+        if not Path(rom_delta).expanduser().is_file():
+            raise BundleError(f"--rom-delta {rom_delta}: no such file")
+        try:
+            rom.read_delta(Path(rom_delta).expanduser())
+        except rom.RomError as e:
+            raise BundleError(f"--rom-delta {rom_delta}: {e}")
     if stations_pack:                                       # checked before anything is removed or written
         src = Path(stations_pack).expanduser().resolve()
         if platform == "mac":
@@ -494,8 +522,14 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
     delta = B / "data" / "rom_delta.bin"
     private = []
     if public:
-        msg.append("public folder: data/rom_delta.bin and data/seed_save_100.sav are left out - it takes decrypted "
-                   "dumps only and has no 'starter save' option; mod audio: "
+        if rom_delta:
+            shutil.copyfile(Path(rom_delta).expanduser(), eng / "data" / "rom_delta.bin")
+            msg.append("data/rom_delta.bin: the ROM delta of --rom-delta (game-derived, 2 KB: only for packages "
+                       "given out while the repository is private) - the folder takes encrypted dumps too")
+        msg.append("public folder: data/seed_save_100.sav is left out, so is data/rom_delta.bin unless --rom-delta "
+                   "gives it - "
+                   + ("it takes encrypted and decrypted dumps" if rom_delta else "it takes decrypted dumps only")
+                   + " and has no 'starter save' option; mod audio: "
                    + ("the stations pack only (--stations-pack)" if index else "none"))
         hot = B / "data" / "romhot_seed.bin"                # ours to give (block heat only, no game bytes)
         if hot.is_file():
@@ -508,7 +542,8 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
             shutil.copy2(delta, eng / "data" / "rom_delta.bin")
             msg.append("data/rom_delta.bin: copied (PRIVATE, game-derived: the folder must not be published)")
         else:
-            msg.append("data/rom_delta.bin: not here - the folder will take decrypted dumps only")
+            msg.append("data/rom_delta.bin: not here - the folder will take decrypted dumps only (encrypted ones need "
+                       "the ROM delta)")
         private = ["data/rom_delta.bin"] + copy_seeds(eng / "data", msg, "data")
     tools, absent = {}, []
     for name, (src, need) in TOOLS.items():
@@ -549,12 +584,12 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
             "platform": platform, "public": bool(public),
             "elf_sha256": _sha256(eng / "data" / "ctw-port.elf"),
             "recipe_sha256": _sha256(eng / "data" / "prep_recipe.json"), "tools": tools,
-            "stations": [i["slot"] for i in index], "stations_pack": bool(index),
+            "stations": [i["slot"] for i in index], "stations_pack": bool(index), "rom_delta": (eng / "data" / "rom_delta.bin").is_file(),
             "private": private, "third_party": sorted(n for n in tools if n != "dspenc") + (["stations"] if index else [])}
     (eng / "data" / "bundle.json").write_bytes((json.dumps(info, indent=2) + "\n").encode("utf-8"))
     if platform != "mac":
         readme = package_readme(platform, kind, launcher, tag, info["made"], public, absent,
-                                "BUILDER_GUIDE.md" if guide else None, pack=bool(index))
+                                "BUILDER_GUIDE.md" if guide else None, pack=bool(index), delta=info["rom_delta"])
     elif not public:
         readme = README_RU.format(tag=tag, made=info["made"])
     else:
@@ -572,7 +607,8 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
     (out / readme_name(platform)).write_bytes(readme.replace("\n", "\r\n").encode("utf-8-sig") if platform == "win"
                                               else readme.encode("utf-8"))
     if public:
-        left = private_left(out, pack=(eng / stationpack.DIR).relative_to(out).as_posix() if index else None)
+        left = private_left(out, pack=(eng / stationpack.DIR).relative_to(out).as_posix() if index else None,
+                            delta=(eng / "data" / "rom_delta.bin").relative_to(out).as_posix() if rom_delta else None)
         if left:                                            # cannot happen by the code above: a last line of defence
             shutil.rmtree(out)
             raise BundleError(f"a private file got into the public folder ({', '.join(left)}): nothing was written")

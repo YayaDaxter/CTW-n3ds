@@ -955,6 +955,21 @@ class StationsPack(unittest.TestCase):
                 macapp.make(Path(d) / "out", public=True, mod=d, stations_pack=d)
             self.assertFalse((Path(d) / "out").exists())
 
+    def test_app_refuses_a_rom_delta_wrongly(self):
+        """ctw.py app --rom-delta: public only, and a file rom.read_delta accepts; refused before anything is built"""
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "wrong.bin").write_bytes(b"not a delta")
+            with self.assertRaisesRegex(macapp.AppError, "--rom-delta is for --public only"):
+                macapp.make(d / "out", stations="none", rom_delta=d / "wrong.bin")
+            with self.assertRaisesRegex(macapp.AppError, "--rom-delta .*no such file"):
+                macapp.make(d / "out", public=True, rom_delta=d / "missing.bin")
+            with self.assertRaisesRegex(macapp.AppError, "--rom-delta .*not this builder's ROM delta"):
+                macapp.make(d / "out", public=True, rom_delta=d / "wrong.bin")
+            self.assertFalse((d / "out").exists())
+        eng = (ROOT / "builder" / "macapp" / "Engine.swift").read_text(encoding="utf-8")
+        self.assertIn('flag(e["rom_delta"])', eng)          # the public selftest takes rom_delta.bin when bundle.json says so
+
     def test_real_pack(self):
         """the developer's own mod: the pack command's files are the private app's stations"""
         m = macapp.mod_identity()
@@ -975,6 +990,9 @@ class StationsPack(unittest.TestCase):
         self.assertIn("at3", export_public.DENY_EXT)
         self.assertIn("stations", export_public.DENY_DIRS)
         self.assertIn("stations-pack*", export_public.DENY_NAMES)
+        self.assertIn("rom_delta.bin", export_public.DENY_NAMES)         # the optional ROM delta of the packages
+        self.assertIn("delta-in", export_public.DENY_DIRS)
+        self.assertRegex((ROOT / ".gitignore").read_text(encoding="utf-8"), r"(?m)^delta-in/$")
         allow = (ROOT / "builder" / "release_allowlist.txt").read_text(encoding="utf-8")
         self.assertNotRegex(allow, r"(?m)^!?[^#\n]*(\.at3|\.tar|stations/)")
         self.assertTrue(audio.MOD_PAGE.startswith("https://libertycity.net/files/gta-chinatown-wars/226884-"))

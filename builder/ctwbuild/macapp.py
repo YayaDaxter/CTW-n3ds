@@ -33,12 +33,17 @@ Without --public the app is PRIVATE like the release folder: rom_delta.bin (game
 source offer, and the third-party mod audio.  Never publish that app or its zip.
 
 --public: an app that may be given away (the CI makes it; public/.github/workflows/build.yml).
-- No rom_delta.bin, no seed_save_100.sav; romhot_seed.bin stays.  --mod and --stations other than none are
-  refused: the only mod audio a public app may carry is the embedded stations pack, --stations-pack DIR_OR_TAR
+- No rom_delta.bin (except --rom-delta FILE, below), no seed_save_100.sav; romhot_seed.bin stays.  --mod and
+  --stations other than none are refused: the only mod audio a public app may carry is the embedded stations pack, --stations-pack DIR_OR_TAR
   (stationpack.py: the seven base stations a36..a42, whole by its own index.json, -> Contents/Resources/stations
   like the private app's; bundle.json "stations_pack": true).  Third-party music: for packages given out while the
   repository is private only - leave the option out and the app has no music of the mod.
   OUT gets the app (and the .dmg / .zip asked for) only: no text files next to it.
+- --rom-delta FILE: the ROM delta (rom_delta.bin, 2 KB made from the game's data; rom.read_delta checks it before
+  anything is written) goes to Contents/Resources/engine/data/rom_delta.bin, bundle.json says "rom_delta": true,
+  the leak check accepts exactly that file at exactly that place, and the app takes an encrypted dump too (the
+  window's own selftest then expects encrypted_ok).  Game-derived: for packages given out while the repository is
+  private only.
 - The four tools come from --tools DIR only, never from the project: each must be an arm64 Mach-O that loads
   system libraries only; an ffmpeg whose configure line has a bundle.FFMPEG_NOT_FREE flag is refused.
 - --python DIR: a relocatable CPython tree (bin/python3 inside; e.g. a python-build-standalone "install_only"
@@ -66,7 +71,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import api, audio, bundle, stationpack
+from . import api, audio, bundle, rom, stationpack
 
 B = Path(__file__).resolve().parents[1]                    # builder/
 ROOT = B.parent
@@ -454,10 +459,10 @@ def make_dmg(app, dmg, stage):
 
 
 def make(out, tag=None, stations=None, mod=None, zip_it=False, public=False, tools_dir=None, python_dir=None,
-         licenses_dir=None, dmg=False, stations_pack=None):
+         licenses_dir=None, dmg=False, stations_pack=None, rom_delta=None):
     """write OUT/CTW Builder.app (+ the zip / dmg; a private build also ПРОЧТИ.txt, BUILDER_RU.md); returns lines to
     print.  public: the module's text; stations_pack (public only): the embedded stations pack, a folder or a tar
-    (stationpack.py)"""
+    (stationpack.py); rom_delta (public only): a rom_delta.bin file -> engine/data/rom_delta.bin"""
     if public:
         if mod:
             raise AppError("--public: --mod is refused - a public app never carries the radio mod's audio")
@@ -467,9 +472,16 @@ def make(out, tag=None, stations=None, mod=None, zip_it=False, public=False, too
         stations = "none"
         if stations_pack and not Path(stations_pack).expanduser().exists():
             raise AppError(f"--stations-pack {stations_pack}: no such folder or file")
+        if rom_delta:                                       # checked before anything is written
+            if not Path(rom_delta).expanduser().is_file():
+                raise AppError(f"--rom-delta {rom_delta}: no such file")
+            try:
+                rom.read_delta(Path(rom_delta).expanduser())
+            except rom.RomError as e:
+                raise AppError(f"--rom-delta {rom_delta}: {e}")
     else:
         for value, name in ((tools_dir, "--tools"), (python_dir, "--python"), (licenses_dir, "--licenses"),
-                            (stations_pack, "--stations-pack")):
+                            (stations_pack, "--stations-pack"), (rom_delta, "--rom-delta")):
             if value:
                 raise AppError(f"{name} is for --public only: a private app takes the project's own tools, the "
                                f"Mac's python3 and the mod's files (--stations)")
@@ -565,8 +577,13 @@ def make(out, tag=None, stations=None, mod=None, zip_it=False, public=False, too
         shutil.copyfile(elf, eng / "data" / "ctw-port.elf")
         delta = B / "data" / "rom_delta.bin"
         if public:
-            msg.append("public app: rom_delta.bin and seed_save_100.sav are left out - it takes decrypted dumps "
-                       "only and has no 'starter save' option; mod audio: "
+            if rom_delta:
+                shutil.copyfile(Path(rom_delta).expanduser(), eng / "data" / "rom_delta.bin")
+                msg.append("engine/data/rom_delta.bin: the ROM delta of --rom-delta (game-derived, 2 KB: only for "
+                           "packages given out while the repository is private) - the app takes encrypted dumps too")
+            msg.append("public app: seed_save_100.sav is left out, so is rom_delta.bin unless --rom-delta gives it - "
+                       + ("it takes encrypted and decrypted dumps" if rom_delta else "it takes decrypted dumps only")
+                       + " and has no 'starter save' option; mod audio: "
                        + ("the stations pack only (--stations-pack)" if stations_pack else "none"))
             hot = B / "data" / "romhot_seed.bin"            # ours to give (block heat only, no game bytes)
             what = bundle.SEEDS[hot.name][0]
@@ -581,7 +598,8 @@ def make(out, tag=None, stations=None, mod=None, zip_it=False, public=False, too
                 shutil.copyfile(delta, eng / "data" / "rom_delta.bin")
                 msg.append("engine/data/rom_delta.bin: copied (PRIVATE, game-derived: the app must not be published)")
             else:
-                msg.append("engine/data/rom_delta.bin: not here - the app will take decrypted dumps only")
+                msg.append("engine/data/rom_delta.bin: not here - the app will take decrypted dumps only (encrypted "
+                           "ones need the ROM delta)")
             # the heat map every build carries and the 100 % save of the "starter save" checkbox (build.resources)
             private = (["engine/data/rom_delta.bin"] + bundle.copy_seeds(eng / "data", msg, "engine/data")
                        + ["stations/"])
@@ -624,6 +642,7 @@ def make(out, tag=None, stations=None, mod=None, zip_it=False, public=False, too
                 "elf_sha256": bundle._sha256(eng / "data" / "ctw-port.elf"),
                 "recipe_sha256": bundle._sha256(eng / "data" / "prep_recipe.json"), "tools": tools,
                 "stations": [i["slot"] for i in index], "stations_pack": bool(public and index),
+                "rom_delta": (eng / "data" / "rom_delta.bin").is_file(),
                 "private": private,
                 "third_party": sorted(n for n in tools if n != "dspenc") + (["stations"] if index else [])}
 
@@ -654,7 +673,8 @@ def make(out, tag=None, stations=None, mod=None, zip_it=False, public=False, too
 
         # 8. public: nothing private, no path of this computer (before signing: nothing is sealed yet)
         if public:
-            left = bundle.private_left(app, pack=f"Contents/Resources/{stationpack.DIR}" if index else None)
+            left = bundle.private_left(app, pack=f"Contents/Resources/{stationpack.DIR}" if index else None,
+                                     delta="Contents/Resources/engine/data/rom_delta.bin" if rom_delta else None)
             if left:
                 raise AppError(f"a private file got into the public app ({', '.join(left)}): nothing was written")
             stop, other = public_leaks(app)

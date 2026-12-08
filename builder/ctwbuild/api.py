@@ -5,13 +5,14 @@ One JSON request on the first line of stdin, JSON Lines on stdout, exit code 0 =
     {"cmd": "env"}         -> {"t": "result", "ok": true, "data": {python, python_path, tag, app, tools: {makerom,
                               bannertool, ffmpeg, dspenc: bool}, ffmpeg_arch, rosetta_needed, rosetta_ok,
                               embedded_stations: [slot..], default_out, os, machine, public, encrypted_ok,
-                              stations_pack, mod_page}}
+                              stations_pack, rom_delta, mod_page}}
                               (ffmpeg_arch / rosetta_*: macOS only - elsewhere [], false, true; os: sys.platform;
                               machine: "arm64" or "x86_64" whatever the system calls it, machine();
                               public: bundle.json says this copy may be given away; encrypted_ok: rom_delta.bin
                               is here, so an encrypted dump is taken too - else decrypted dumps only;
                               stations_pack: bundle.json says the embedded stations are the stations pack of a
-                              package, stationpack.py; mod_page: the radio mod's web page)
+                              package, stationpack.py; rom_delta: bundle.json says rom_delta.bin was put into
+                              this public package (--rom-delta); mod_page: the radio mod's web page)
     {"cmd": "describe", nds, iso, mod, dsp, stations, test, starter_save, out}
                            -> {"t": "result", "ok": true, "data": build.describe() + {"estimate": build.estimate()}}
                               (estimate.name: the .cia name a build would get now, never an existing one;
@@ -137,7 +138,8 @@ def env():
             "rosetta_needed": needed, "rosetta_ok": (not needed) or rosetta_ok(), "embedded_stations": slots,
             "default_out": build.default_out(), "os": sys.platform, "machine": machine(),
             "public": bool(res["bundle"].get("public")), "encrypted_ok": build.encrypted_ok(),
-            "stations_pack": bool(res["bundle"].get("stations_pack")), "mod_page": audio.MOD_PAGE}
+            "stations_pack": bool(res["bundle"].get("stations_pack")),
+            "rom_delta": bool(res["bundle"].get("rom_delta")), "mod_page": audio.MOD_PAGE}
 
 
 def describe(req):

@@ -52,6 +52,7 @@ DENY_DIRS = {                                        # a folder with this name a
     "rom", "romfs", "oracle", "build", "build_emu", "build-out", "logs", "mods", "memory", "chat", "keys", "snaps",
     "audio_repro", ".venv", "venv", ".claude", ".private", ".git", "__pycache__",
     "stations",                                      # the embedded stations pack (third-party mod audio), unpacked
+    "delta-in",                                      # where the CI fetches the optional ROM delta (rom_delta.bin)
 }
 DENY_PREFIXES = (                                    # path prefixes
     "game/ctw-native-", "game/engine/frames", "game/engine/viewer3d", "tools/azahar", "tools/ffmpeg", "tools/ctr",
