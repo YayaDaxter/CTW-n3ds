@@ -364,7 +364,7 @@ jobs:
     # a release (tag v*) always has the macOS app; a manual run only when asked (macOS minutes cost 10x)
     if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.mac) }}
     needs: tools                   # for the self-test data only
-    runs-on: macos-latest          # arm64
+    runs-on: macos-15              # arm64 (macos-latest was never given a runner on 2026-12-09)
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -848,7 +848,7 @@ jobs:
   app-mac:
     needs: [elf, tools-mac]
     if: ${{ !cancelled() && needs.elf.result == 'success' && needs.tools-mac.result == 'success' }}
-    runs-on: macos-latest          # arm64
+    runs-on: macos-15              # arm64 (macos-latest was never given a runner on 2026-12-09)
     timeout-minutes: 30
     defaults:
       run:
