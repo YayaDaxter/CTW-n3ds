@@ -35,6 +35,8 @@ symbols.csv
 syms.txt
 gtads-map.bin
 builder/data/rom_delta.bin
+rom_delta.bin
+delta-in/
 builder/data/*.local.json
 builder/profiles/*.local.json
 *.local.json
