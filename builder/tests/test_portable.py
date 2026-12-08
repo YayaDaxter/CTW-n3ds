@@ -328,7 +328,7 @@ global.fetch = async (p, o) => {
   return {json: async () => canned[name] || {ok: true}};
 };
 let s = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
-s = s.replace(/\ninit\(\);\n/, "\nglobalThis.__run = async () => { await init(); " +
+s = s.replace(/\r?\ninit\(\);\r?\n/, "\nglobalThis.__run = async () => { await init(); " +
               "const ticks = {}; for (const k of known) ticks[k.slot] = !!(k.available && chosen[k.slot]); " +
               "$('nds').value = '/a.nds'; await start(); return {ticks, lang}; };\n");
 eval(s);

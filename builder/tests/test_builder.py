@@ -743,7 +743,7 @@ def fake_pack(folder, slots=stationpack.SLOTS):
         p = folder / (cat[slot]["file"] + ".at3")
         p.write_bytes(data)
         index.append(stationpack.entry(cat[slot], p, len(data), hashlib.sha1(data).hexdigest()))
-    (folder / stationpack.INDEX).write_text(stationpack.index_text(index), encoding="utf-8")
+    (folder / stationpack.INDEX).write_bytes(stationpack.index_text(index).encode("utf-8"))
     return index
 
 
@@ -802,7 +802,7 @@ class StationsPack(unittest.TestCase):
             index = fake_pack(pack)
             renamed(index)
             (pack / "RADIO1.at3").rename(pack / "ANVIL.at3")
-            (pack / "index.json").write_text(stationpack.index_text(index), encoding="utf-8")
+            (pack / "index.json").write_bytes(stationpack.index_text(index).encode("utf-8"))
             with self.assertRaisesRegex(stationpack.PackError, "not that station's file"):
                 stationpack.check(pack)
 
@@ -810,7 +810,7 @@ class StationsPack(unittest.TestCase):
         def relist(p, change):
             index = stationpack.read_index(p)
             change(index)
-            (p / "index.json").write_text(stationpack.index_text(index), encoding="utf-8")
+            (p / "index.json").write_bytes(stationpack.index_text(index).encode("utf-8"))
 
         def not_audio(p):
             data = b"\x01" * 25000
