@@ -23,11 +23,12 @@ A copy of the builder may carry radio mod .at3 files (the private Mac app: Conte
 with the stations pack, stationpack.py: there too, or files/stations): they are the mod source for every station
 the user's own mod folder does not give (mod_sources) - the user's file wins where both have one.
 
-Messages for the user (BuildError, the log lines, the notes, the memo .txt) are written here in Russian and said
+Messages for the user (BuildError, the log lines, the notes) are written here in Russian and said
 in the request's language (Options.lang "ru" | "en", i18n.py: tr / T); everything is private output (made from the
 user's ROM / ISO / mod): it stays in OUT.  After a build OUT holds the result only: work/ (romfs, the converted music in
 work/audio_cache, makerom's files) is deleted unless keep_work (`ctw.py build --keep-work`) - also after an error
-or "stop", which removes the .cia / .txt names this run reserved (never an earlier result).
+or "stop", which removes the .cia / .txt names this run reserved (never an earlier result).  The memo .txt is always
+bilingual (install_memo: English, a rule, Russian), whatever Options.lang is.
 
 Dev only (not in the app): emu_elf (`ctw.py build --emu-elf game/port3ds/ctw-port-emu.elf`) packs the emulator ELF
 with the emulator title id 0xC7A34 and its data end 0x07001000 (as rebuild_all's cia-emu step), for Azahar."""
@@ -823,7 +824,7 @@ def _run(opts, res, profile, tag, st, log, progress, step, cancelled):
               "starter_save": bool(save), "hot_seed": bool(hot), "lang": lang,
               "made": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}
     result["notes"] = result_notes(result, lang)
-    st["txt"].write_text(install_note(result, lang), encoding="utf-8")
+    st["txt"].write_text(install_memo(result), encoding="utf-8")
     result["txt"] = str(st["txt"])
     log("")
     say("Готово: {path} ({size}).", path=cia_path, size=_mb(size, lang))
@@ -850,8 +851,19 @@ def result_notes(r, lang="ru"):
     return [tr(x, lang) for x in t]
 
 
+MEMO_WIDTH = 78
+MEMO_BELOW = "РУССКИЙ ТЕКСТ НИЖЕ (английский - выше, содержание то же)"
+MEMO_RULE = "=" * MEMO_WIDTH + "\n" + tr(MEMO_BELOW, "en") + "\n" + tr(MEMO_BELOW, "ru") + "\n" + "=" * MEMO_WIDTH
+
+
+def install_memo(r):
+    """the .txt written next to the .cia: always both languages in one file, English first, then a clear rule, then
+    Russian - whatever the request's language is (that one only sets the window's / log's texts)"""
+    return install_note(r, "en") + "\n" + MEMO_RULE + "\n\n" + install_note(r, "ru")
+
+
 def install_note(r, lang="ru"):
-    """the short how-to written next to the .cia, in lang (the file's name is the same in both)"""
+    """the short how-to in one language (install_memo puts both into the file next to the .cia)"""
     name = Path(r["cia"]).name
     t = [T("{name} - порт GTA Chinatown Wars для New 3DS, собран {made} (метка {tag}).", name=name, made=r["made"],
            tag=r["tag"]),

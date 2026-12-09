@@ -1343,6 +1343,8 @@ class RomOnlyBuild(unittest.TestCase):
                                                                   "CTW-port-unittest (2).txt"))
             self.assertEqual((out / "CTW-port-unittest.cia").read_bytes(), first)
             self.assertIn("CTW-port-unittest (2).cia", (out / "CTW-port-unittest (2).txt").read_text(encoding="utf-8"))
+            memo = (out / "CTW-port-unittest (2).txt").read_text(encoding="utf-8")      # both languages, English first
+            self.assertLess(memo.index("HOW TO INSTALL"), memo.index("КАК УСТАНОВИТЬ"))
             from ctwbuild import exheader
             self.assertEqual(exheader.parse(first)["save_size"], 4 << 20)
 

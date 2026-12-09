@@ -213,6 +213,15 @@ class Engine(unittest.TestCase):
                      f"Software -> {cia.SHORT_TITLE} -> Delete."):
             self.assertIn(want, en)
         self.assertEqual(len(build.result_notes(r, "en")), len(build.result_notes(r)))
+        memo = build.install_memo(r)                                       # the file next to the .cia: both languages
+        self.assertEqual(memo, build.install_note(r, "en") + "\n" + build.MEMO_RULE + "\n\n" + ru)
+        head, rule, tail = memo.partition(build.MEMO_RULE)
+        self.assertTrue(rule)
+        self.assertEqual(head.strip() + "\n", en)                          # English first
+        self.assertEqual(tail.strip() + "\n", ru)                          # then Russian
+        self.assertEqual(russian_in([head]), [])
+        self.assertIn("HOW TO INSTALL", head)
+        self.assertIn("КАК УСТАНОВИТЬ", tail)
 
     def test_api(self):
         """`ctw.py api`: "lang" in the request, the answer's texts in it"""

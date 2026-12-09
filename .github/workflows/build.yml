@@ -1,8 +1,10 @@
 # Builds the port's program (ELF), the "CTW Builder" packages for Windows and Linux and the macOS app (a .dmg).
 # docs/CI.md explains every job, how to fill the TODO values below and what this workflow cannot check.
 #
-# No ROM, no secrets, no game data: nothing here reads or produces anything made from the game.  The builder turns
-# the user's own .nds into a .cia on the user's computer, never here.
+# No ROM and no secrets here.  No game data either, unless the repository variables STATIONS_PACK_SHA256 (third-party
+# music) and ROM_DELTA_SHA256 (a 2 KB game-derived file) are set: then the jobs package and app-mac fetch those files from
+# this repository's own releases and put them into the packages (private repository only; see below and docs/CI.md).
+# The builder turns the user's own .nds into a .cia on the user's computer, never here.
 name: build
 
 on:

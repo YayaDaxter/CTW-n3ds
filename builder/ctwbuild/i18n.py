@@ -349,6 +349,8 @@ EN = {
         "{name} - a port of GTA Chinatown Wars for New 3DS, built {made} (tag {tag}).",
     "Файл сделан из вашей копии игры: никому его не передавайте и не выкладывайте.":
         "The file is made from your copy of the game: do not give it to anyone and do not upload it.",
+    "РУССКИЙ ТЕКСТ НИЖЕ (английский - выше, содержание то же)":
+        "THE SAME TEXT IN RUSSIAN IS BELOW (the English text is above)",
     "КАК УСТАНОВИТЬ": "HOW TO INSTALL",
     "1. Скопируйте {name} на SD-карту консоли (в любую папку, например cias).":
         "1. Copy {name} to the console's SD card (any folder, for example cias).",
