@@ -250,10 +250,6 @@ enum Headless {
             if pack && embedded != Array(36...42) {
                 bad.append("bundle.json says stations_pack, but the embedded stations are \(embedded), not a36..a42")
             }
-            // rom_delta.bin only when bundle.json says it was put there on purpose (--rom-delta), and then it must be there
-            if flag(e["encrypted_ok"]) != flag(e["rom_delta"]) {
-                bad.append("rom_delta.bin: the app takes encrypted dumps \(flag(e["encrypted_ok"])), bundle.json says rom_delta \(flag(e["rom_delta"]))")
-            }
             if !flag(e["public"]) { bad.append("Info.plist says public, the engine's bundle.json does not") }
             if flag(e["rosetta_needed"]) { bad.append("a public app whose ffmpeg needs Rosetta") }
         }
@@ -299,7 +295,6 @@ enum Headless {
                   + "\(Engine.isPublic ? "public" : "private") app, tools \(tools.filter { $0.value }.keys.sorted()), "
                   + "rosetta needed \(flag(e["rosetta_needed"])) ok \(flag(e["rosetta_ok"])), embedded stations \(embedded)"
                   + "\(flag(e["stations_pack"]) ? " (stations pack)" : ""), "
-                  + "encrypted dumps \(flag(e["encrypted_ok"]) ? "taken" : "not taken"), "
                   + "describe \(stations.count) stations, wrong .nds refused, "
                   + "\(L.rows.count) window texts in \(L.langs.joined(separator: " + "))\(said)")
         }

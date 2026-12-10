@@ -86,8 +86,7 @@ final class BuildModel: ObservableObject {
     @Published var rosettaNeeded = false
     @Published var rosettaOK = true
     @Published var embedded: [Int] = []
-    @Published var envLoaded = false              // the engine has answered `env`: embedded / encryptedOK are known
-    @Published var encryptedOK = true             // rom_delta.bin is in the app: an encrypted dump is taken too
+    @Published var envLoaded = false              // the engine has answered `env`: embedded stations are known
     @Published var musicTools = true
     @Published var missingMusicTools: [String] = []
     @Published var engineError: String?
@@ -209,7 +208,6 @@ final class BuildModel: ObservableObject {
                 self.rosettaNeeded = flag(d["rosetta_needed"])
                 self.rosettaOK = flag(d["rosetta_ok"])
                 self.embedded = (d["embedded_stations"] as? [Int]) ?? []
-                self.encryptedOK = flag(d["encrypted_ok"])
                 let tools = d["tools"] as? [String: Any] ?? [:]
                 self.missingMusicTools = ["ffmpeg", "dspenc"].filter { !flag(tools[$0]) }
                 self.musicTools = self.missingMusicTools.isEmpty

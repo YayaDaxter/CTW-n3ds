@@ -214,7 +214,8 @@ static u32 prep_head_size(const PrepHead *h)
 /* ---- ROM check ------------------------------------------------------------------------------------------------ */
 /* ctw_prep.bin holds the game's ARM9 code; overlays, data and the header come from the ROM on the SD card.  A
  * different dump there (another region, a revision, a patched ROM) would mix code and data of two builds and fail
- * somewhere deep in the game, so the start compares the cheap facts: game code YGXP, revision 0, the header's own
+ * somewhere deep in the game, so the start compares the cheap facts: game code YGXP (Europe) or YGXE (USA, experiment
+ * 2026-12-09; the image's own rom_code says which one this build is for), revision 0, the header's own
  * CRC16 and, for a version 2 image, the ARM9 binary's CRC32 against the value mkimg.py stored (test30: ~1.5 MB
  * read once; the time is in the log).  noromcheck.txt skips it. */
 static u32 crc32_update(u32 crc, const u8 *p, u32 n)
@@ -247,7 +248,7 @@ static u16 crc16_modbus(const u8 *p, u32 n)
 /* 1 = the ROM fits this build; 0 = message shown */
 static int rom_check(FILE *rom, const u8 *prep, u32 prep_size)
 {
-    static const char tail_dev[] = "\nThe port needs GTA Chinatown Wars (Europe,\nYGXP, revision 0) at\n  " PORT_DIR
+    static const char tail_dev[] = "\nThe port needs GTA Chinatown Wars (Europe\nYGXP or USA YGXE, revision 0) at\n  " PORT_DIR
                                    "/ctw.nds\n- the same dump this build was made from.\n";
     static const char tail_product[] = "\nThis build's game data is damaged.\nMake the build again with the CTW Builder\n"
                                        "and install the new .cia.\n";
@@ -265,7 +266,7 @@ static int rom_check(FILE *rom, const u8 *prep, u32 prep_size)
     memcpy(f, hd + 0x20, sizeof f);                        /* ARM9 offset, entry, load, size */
     u16 hcrc;
     memcpy(&hcrc, hd + 0x15E, 2);
-    if (memcmp(hd + 0x0C, "YGXP", 4) != 0 || hd[0x1E] != 0) {
+    if ((memcmp(hd + 0x0C, "YGXP", 4) != 0 && memcmp(hd + 0x0C, "YGXE", 4) != 0) || hd[0x1E] != 0) {
         SAY("Wrong game, region or revision:\ngame code %.4s, revision %u.%s", (const char *)hd + 0x0C, hd[0x1E], tail);
         return 0;
     }
@@ -275,11 +276,16 @@ static int rom_check(FILE *rom, const u8 *prep, u32 prep_size)
     }
     const PrepHead *h = (const PrepHead *)prep;
     if (prep_size < sizeof(PrepHead) + sizeof(PrepRomId) || h->version < 2) {     /* load_prep judges the rest */
-        port_log("ROM check: YGXP rev 0, header CRC16 %04X ok (image without ROM id)\n", hcrc);
+        port_log("ROM check: %.4s rev 0, header CRC16 %04X ok (image without ROM id)\n", (const char *)hd + 0x0C, hcrc);
         return 1;
     }
     PrepRomId id;
     memcpy(&id, prep + sizeof(PrepHead), sizeof id);
+    if (memcmp(&id.rom_code, hd + 0x0C, 4) != 0) {             /* a YGXE ROM next to a YGXP image, or the reverse */
+        SAY("This ROM is another region than the one\nthis build was made from (game code %.4s,\nexpected %.4s).%s",
+            (const char *)hd + 0x0C, (const char *)&id.rom_code, tail);
+        return 0;
+    }
     if (id.header_crc16 != hcrc || id.arm9_off != f[0] || id.arm9_size != f[3]) {
         SAY("This ROM is another dump than the one\nthis build was made from (header %04X,\nexpected %04lX).%s", hcrc,
             id.header_crc16, tail);
@@ -302,7 +308,8 @@ static int rom_check(FILE *rom, const u8 *prep, u32 prep_size)
             ok ? crc : 0, id.arm9_crc32, tail);
         return 0;
     }
-    port_log("ROM check: YGXP rev 0, header CRC16 %04X, ARM9 CRC32 %08lX ok (%lu ms)\n", hcrc, crc, ms);
+    port_log("ROM check: %.4s rev 0, header CRC16 %04X, ARM9 CRC32 %08lX ok (%lu ms)\n", (const char *)hd + 0x0C, hcrc,
+             crc, ms);
     return 1;
 }
 

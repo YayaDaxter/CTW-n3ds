@@ -53,8 +53,28 @@ typedef struct PortSettings {
     volatile float aim_speed;        /* test38: the crosshair's speed, 0.1 .. 2.0 (1 = test38) */
     volatile int texsmooth;          /* test46: bilinear filtering of the 3D world's textures (0 = the DS's sharp texels) */
     volatile int hdcars;             /* PSP cars: the PSP car models of hdcars.bin in place of the DS ones (hdcars.c) */
+    volatile int filter2d;           /* tx1: 2D text / HUD filter: 0 pixel (the DS's), 1 soft (bilinear), 2 sharp (2x nearest, then bilinear) */
+    volatile int nearfade;           /* tx2 (temporary): the pop-out of objects near the camera: 0 fade (as before), 1 soft, 2 hold */
+    volatile int convmode;           /* tx2 (temporary): the screen plane from the near 12 % point (0) or the 6..18 % band (1) */
+    volatile int poplimit;           /* tx2 (temporary): 1 = the pop-out is capped at 11 px per eye whatever the strength */
 } PortSettings;
 extern PortSettings port_set;
+
+/* Release 0.4.1: the stereo experiments of the tx test builds ("Near objects" = nearfade, "Pop-out limit" = poplimit,
+ * "Screen plane" = convmode: menu items, settings.txt keys, nearfade.txt / poplimit.txt / convmode.txt) are off in a
+ * release.  0: no menu rows, keys and switch files ignored, values fixed at 0 (fade / off / point = the stable builds).
+ * 1: all as in tx3. */
+#define PORT_ST_EXPERIMENTS 0
+
+/* default of the "2D filter" (port_set.filter2d, 2 = sharp).  Emulator build: 0, the sharp mode's render targets take
+ * VRAM that the emulator build's pacing needs (top screen breaks there, an emulator-only artefact); filter2d.txt still
+ * sets it there. */
+#ifdef CTW_EMU
+#define PORT_DEF_FILTER2D 0
+#else
+#define PORT_DEF_FILTER2D 2
+#endif
+/* (the C-stick camera default, 3 = "locked&sync", is the literal in rt_3ds.c port_set: test_profile reads it there) */
 
 /* Before one core publishes data that a thread on another core reads at once: drain this core's write buffer.
  * On the ARM11 MPCore a store that hits the level-1 cache is visible to the other cores immediately, a store

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CTW Builder</title>
+<link rel="icon" href="/favicon.ico">
 <style>
   :root { --bg:#f4f4f1; --card:#ffffff; --ink:#1d1d1f; --dim:#6b6b70; --line:#d9d9d4; --acc:#b3261e; --ok:#1c7c3c;
           --bad:#b3261e; --field:#fafaf8; }
@@ -155,12 +156,8 @@ const TEXT = {
   optional: ["- по желанию", "- optional"],
   choose: ["Выбрать…", "Choose…"],
   h_nds: ["1. Файл игры для Nintendo DS (.nds)", "1. Nintendo DS game file (.nds)"],
-  rom_hint: ["Европейская версия, код YGXP, ревизия 0. Подойдёт файл .nds или .zip с ним.",
-             "European version, code YGXP, revision 0. A .nds file or a .zip with it will do."],
-  rom_hint_dec: ["Европейская версия, код YGXP, ревизия 0. Нужен расшифрованный дамп (.nds или .zip с ним): «обычный» (зашифрованный) дамп этот сборщик не принимает.",
-                 "European version, code YGXP, revision 0. A decrypted dump is needed (.nds or a .zip with it): this builder does not take a \"plain\" (encrypted) dump."],
-  rom_hint_any: ["Европейская версия, код YGXP, ревизия 0. Подойдёт любой вид дампа (и «обычный», и расшифрованный) и .zip с ним.",
-                 "European version, code YGXP, revision 0. Any kind of dump will do (\"plain\" or decrypted), also inside a .zip."],
+  rom_hint: ["Европейская (YGXP) или американская (YGXE) версия, ревизия 0. Подойдёт любой вид дампа - «обычный» (зашифрованный) или расшифрованный - файл .nds или .zip с ним.",
+             "European (YGXP) or USA (YGXE) version, revision 0. Any kind of dump will do - \"regular\" (encrypted) or decrypted - a .nds file or a .zip with it."],
   ph_nds: ["путь к файлу .nds", "path to the .nds file"],
   h_iso: ["2. Образ PSP-версии (.iso)", "2. PSP version image (.iso)"],
   iso_hint: ["Даёт музыку и звуки в лучшем качестве и 6 станций, которых нет на DS. Без него в игре родной звук DS.",
@@ -309,8 +306,6 @@ async function describe() {
   if (seq !== describeSeq) return;
   setStatus("st-rom", r.rom); setStatus("st-iso", r.iso); setStatus("st-mod", r.mod); setStatus("st-dsp", r.dsp);
   if (!r.iso && noMusicTools) $("st-iso").textContent = t("no_music_tools");
-  // which dumps this copy takes (rom_delta.bin is in it or not): the hint must not promise more than the build
-  romHint = r.encrypted_ok === false ? "rom_hint_dec" : r.encrypted_ok ? "rom_hint_any" : "rom_hint";
   $("rom-hint").textContent = t(romHint);
   saveAvailable = !!r.starter_save_available;
   $("starter_save_row").style.display = saveAvailable ? "" : "none";

@@ -128,7 +128,7 @@ python3 tools/save/test_ctwsave.py                # the save tool, synthetic sav
 ```
 
 Tests that need the ROM or private files skip or fail without them. Last recorded result on the development
-Mac: all of them together, `python3 -I -m unittest discover -s builder/tests`, ran 185 tests: OK, 24 skipped.
+Mac: all of them together, `python3 -I -m unittest discover -s builder/tests`, ran 190 tests: OK, 22 skipped.
 
 Host-side checks of the C code exist as small programs in `game/engine/tools/` (geometry engine against
 recorded command streams, texture decoding, the car-radio rule).
@@ -155,7 +155,6 @@ unattended in Azahar. Things to know:
 |---|---|---|
 | The ROM | It is the game. | Nothing runs without your own dump. |
 | The symbol map used by `mkimg.py`, and the interpreted-function lists `game/engine/iosites*.json` | The map was decoded from a file inside the ROM, and the lists are keyed by its full function signatures, so both are game-derived. | The steps that rebuild the prepared image from scratch (`mkimg`, `freeze`) cannot run from the public repository alone. The public path is the other direction: `prep_recipe.json` + your ROM. Changing which functions are patched currently needs that map. |
-| `builder/data/rom_delta.bin` | Game-derived (see the builder guide). | Encrypted dumps must be decrypted before use, unless a package was made with the delta (only while the repository is private, see [docs/CI.md](docs/CI.md)). |
 | Reference pictures, traces, recorded command streams, logs | Made from the game. | Some checkers have nothing to compare against. |
 | The PSP image, the radio mod, any converted audio | Not the project's. | Music steps need your own files. |
 | Pre-built `.cia` / `.3dsx` with game data | They contain the game. | Build your own. |

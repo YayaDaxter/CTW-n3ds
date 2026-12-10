@@ -23,7 +23,7 @@ Checks, all on the copy; every offender is listed, the export FAILS (exit 1) unl
   (c) private strings in every file and file name: local paths (the home / volumes / temp folder prefixes), this
       computer's account name and home folder, every word of the words file - reported as file:line
   (d) game content: no non-trivial 32-byte window of any exported file (and of the hex / C byte literals in text
-      files, and of the recipe's literal runs) may occur in the user's ROM or in builder/data/rom_delta.bin.
+      files, and of the recipe's literal runs) may occur in the user's ROM.
       Trivial windows are skipped exactly as builder/tests/test_no_rom_content.py does (one or two distinct byte
       values, or at most 4 non-zero bytes)
   (e) OUT_DIR/MANIFEST.txt: path, size, SHA-256 per file, sorted - written only when (a)-(d) pass
@@ -52,7 +52,8 @@ DENY_DIRS = {                                        # a folder with this name a
     "rom", "romfs", "oracle", "build", "build_emu", "build-out", "logs", "mods", "memory", "chat", "keys", "snaps",
     "audio_repro", ".venv", "venv", ".claude", ".private", ".git", "__pycache__",
     "stations",                                      # the embedded stations pack (third-party mod audio), unpacked
-    "delta-in",                                      # where the CI fetches the optional ROM delta (rom_delta.bin)
+    "delta-in",                                      # old CI input folders (v0.3.x); nothing is read from them now,
+    "us-in",                                         # the names stay denied so that no file ever lands there
 }
 DENY_PREFIXES = (                                    # path prefixes
     "game/ctw-native-", "game/engine/frames", "game/engine/viewer3d", "tools/azahar", "tools/ffmpeg", "tools/ctr",
@@ -60,7 +61,7 @@ DENY_PREFIXES = (                                    # path prefixes
 )
 DENY_NAMES = (                                       # file name globs
     "claude.md", "memory.md", "handoff.md", "release_checklist.md", "installed_tools.md", "missions_test.md",
-    "plan*.md", "symbols.csv", "syms.txt", "gtads-map.bin", "ctw_prep*.bin", "rom_delta.bin", "splash*.bin",
+    "plan*.md", "symbols.csv", "syms.txt", "gtads-map.bin", "ctw_prep*.bin", "rom_delta.bin", "rom_delta_us.bin", "splash*.bin",
     "rec_credits.bin", "logo_black.bin", "hdcars.bin", "seed_save_100.sav", "gitinfo.h", "*_shbin.h", "log.txt",
     "trace.txt", "buildinfo-*.json", "banner_*.png", "home_*.png", "*.local.json", "scrub_words.txt", ".ds_store",
     "dspfirm.cdc", "boot9.bin", "movable.sed", ".env", ".env.*", "dspenc", "makerom", "bannertool", "ffmpeg",
@@ -300,7 +301,7 @@ def literal_blobs(rel, data, text):
 
 
 def game_blobs(rom_path, notes):
-    """[(name, bytes)] to search: the ROM (normalised by the builder when it is importable) and the ROM delta"""
+    """[(name, bytes)] to search: the ROM (normalised by the builder when it is importable)"""
     out = []
     rom = None
     try:
@@ -316,11 +317,6 @@ def game_blobs(rom_path, notes):
     raw = Path(rom_path).read_bytes()
     if raw[:0x8000] != rom[:0x8000] and raw[:4] != b"PK\x03\x04":
         out.append(("ROM file head (as dumped)", raw[:0x8000]))
-    delta = ROOT / "builder" / "data" / "rom_delta.bin"
-    if delta.is_file():
-        out.append(("rom_delta.bin", delta.read_bytes()))
-    else:
-        notes.append("builder/data/rom_delta.bin is absent: not scanned against")
     return out
 
 

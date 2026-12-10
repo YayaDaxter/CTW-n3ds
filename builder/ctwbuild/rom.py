@@ -1,19 +1,27 @@
-"""Load, normalise and verify the user's ROM.  The port supports exactly one dump: GTA Chinatown Wars EU, game code
-YGXP, revision 0, SHA-1 17f1d2ce... (128 MB, 0xFF after the used area).  Accepted forms: .nds, a .zip holding one
-.nds, a trimmed dump (cut after the used area; padded with 0xFF again before hashing), and the same dump with an
-ENCRYPTED secure area (the form most dumps come in, SHA-1 7e57079e...).
+"""Load, normalise and verify the user's ROM.  The port supports two dumps (DUMPS): GTA Chinatown Wars EU, game code
+YGXP, revision 0 (128 MB, 0xFF after the used area; the decrypted dump's SHA-1 is 17f1d2ce..., the encrypted one's
+7e57079e...), and (EXPERIMENT, 2026-12-09) USA, game code YGXE, revision 0 (the encrypted dump's SHA-1 is e8bf0e3f...).
+Accepted forms: .nds, a .zip holding one .nds, a trimmed dump (cut after the used area; padded with 0xFF again
+before hashing), and a dump with an ENCRYPTED or a DECRYPTED secure area (most dumps come in the encrypted form).
 
-The two forms differ only below 0x4800:
-  0x0200..0x3FFF  header tail: all zero in our form; the encrypted dump carries 40 bytes at 0x378 and 128 bytes at
-                  0xF80 there (cartridge test/signature data, never read by the game or the port)
-  0x4000..0x47FF  the first 2 KB of the ARM9 binary (secure area): KEY1-encrypted in the encrypted dump, plain
-                  (starting FF DE FF E7 FF DE FF E7) in ours.  The port needs the plain form: these bytes are part of
-                  the ARM9 image (ctw_prep.bin) and of the ARM9 CRC32 the console checks at start.
-We have no DS BIOS key table (and must not ship one), so the secure area is not decrypted: builder/data/
-rom_delta.bin holds plain XOR encrypted for those 2 KB, an ordinary patch that is useless without the user's own
-ROM.  normalise() clears the header tail, applies the delta, and keeps the result only if its SHA-1 is the
-supported dump's; anything else is returned untouched (verify() then says why it is refused).  load() normalises,
-so every command of the builder takes either form."""
+The "normalised ROM" (SA experiment, 2026-12-10) is the dump with
+  0x0200..0x3FFF  the header tail cleared (the encrypted dump carries 40 bytes at 0x378 and 128 bytes at 0xF80 there:
+                  cartridge test / signature data, never read by the game or the port), and
+  0x4000..0x47FF  the first 2 KB of the ARM9 binary (the KEY1 part of the secure area) REPLACED by constructed bytes:
+                  all zero except two Thumb SWI wrapper stubs, `svc 3; bx lr` (WaitByLoop; bytes 03 DF 70 47) and
+                  `svc 0xB; bx lr` (CpuSet; bytes 0B DF 70 47), at the addresses the dump's code calls them: EU
+                  0x0200030E / 0x02000652, US 0x020001D4 / 0x020007A0 (offsets 0x30E / 0x652, 0x1D4 / 0x7A0 in the
+                  region).  Why this is enough: a scan of every Thumb / ARM BL, BLX and branch target, every
+                  literal word and every constant-building instruction of the ARM9 image and of all 192 overlays
+                  (docs/PLAN.md, the SA entry) found no reference into 0x02000000..0x020007FF except the twelve Thumb
+                  BLs to those two wrappers (11 to WaitByLoop, 1 to CpuSet); the other hits are register / MPU /
+                  table constants.  The ARM9 entry is 0x02000800 and cBoom sums from there on.  ASSUMPTION, not
+                  verifiable offline: the port never runs other secure-area code (it starts after crt0).
+Whatever stands at 0x4000..0x47FF of the input (the real encrypted bytes, the real decrypted ones, anything) is
+overwritten, so no file derived from the game is needed to take either form: normalise() clears the tail, writes the
+constructed region and keeps the result only if its full-size SHA-1 is the supported dump's (a modified dump is
+returned untouched, verify() then says why it is refused).  load() normalises, so every command of the builder takes
+every form."""
 import hashlib
 import struct
 import zipfile
@@ -24,8 +32,19 @@ from . import nds
 EXPECT = {
     "game_code": "YGXP",
     "revision": 0,
-    "sha1": "17f1d2cea0646efddf93ef3fbe470122347ab0b1",
+    "sha1": "cf584ecb742c908abb0bd8ab9e653e909f65df9f",  # the NORMALISED dump (see the docstring)
     "size": 134217728,
+}
+EXPECT_US = {
+    "game_code": "YGXE",
+    "revision": 0,
+    "sha1": "44d317b0b1389f7debef00fc6e84cbe148bf348f",  # the NORMALISED dump (see the docstring)
+    "size": 134217728,
+}
+# the supported dumps by game code
+DUMPS = {
+    "YGXP": dict(EXPECT, name="Europe", recipe="prep_recipe.json", hot_seed=True),
+    "YGXE": dict(EXPECT_US, name="USA", recipe="prep_recipe_us.json", hot_seed=False),
 }
 
 
@@ -37,8 +56,35 @@ SECURE_OFF, SECURE_LEN = 0x4000, 0x800                # the KEY1-encrypted part 
 SECURE_PLAIN = bytes.fromhex("ffdeffe7ffdeffe7")       # what a decrypted secure area starts with
 TAIL_OFF, TAIL_END = 0x200, 0x4000                     # header tail: all zero in the supported dump
 HEAD = SECURE_OFF + SECURE_LEN                         # the forms are equal from here on
-DELTA = Path(__file__).resolve().parents[1] / "data" / "rom_delta.bin"
-DELTA_MAGIC = b"CTWROMD1"                              # + u32 offset, u32 length, SHA-1 of the result, XOR bytes
+# the constructed secure-area region: the SWI wrapper stubs (offset in the region -> bytes), per game code.
+#   03DF 7047 = Thumb halfwords 0xDF03 (svc 3: WaitByLoop), 0x4770 (bx lr)    0BDF 7047 = svc 0xB (CpuSet), bx lr
+# The callers are Thumb BLs (not BLX): the stubs are Thumb, halfword-aligned (0x30E and 0x1D4 are 2 mod 4), and
+# `bx lr` returns to the Thumb caller.
+STUB_WAIT = bytes.fromhex("03df7047")
+STUB_CPUSET = bytes.fromhex("0bdf7047")
+SECURE_STUBS = {"YGXP": {0x30E: STUB_WAIT, 0x652: STUB_CPUSET},
+                "YGXE": {0x1D4: STUB_WAIT, 0x7A0: STUB_CPUSET}}
+
+
+def dump_for(code):
+    """the DUMPS entry of a game code ('YGXP' / 'YGXE'), or None"""
+    return DUMPS.get(code)
+
+
+def code_of(rom):
+    """the header's game code as text ('' when the bytes are too short or not ASCII)"""
+    try:
+        return bytes(rom[0x0C:0x10]).decode("ascii") if len(rom) >= 0x10 else ""
+    except UnicodeDecodeError:
+        return ""
+
+
+def secure_area(code):
+    """the constructed 2 KB at 0x4000: zero but the two SWI wrapper stubs of the dump `code`"""
+    out = bytearray(SECURE_LEN)
+    for off, stub in SECURE_STUBS[code].items():
+        out[off:off + len(stub)] = stub
+    return bytes(out)
 
 
 def load_raw(path):
@@ -59,30 +105,6 @@ def load(path):
     return normalise(load_raw(path))[0]
 
 
-def read_delta(path=None):
-    """the XOR bytes of rom_delta.bin, or None when the file is absent; RomError when it is not ours"""
-    path = Path(path or DELTA)
-    if not path.is_file():
-        return None
-    d = path.read_bytes()
-    if (len(d) != 36 + SECURE_LEN or d[:8] != DELTA_MAGIC
-            or struct.unpack_from("<2I", d, 8) != (SECURE_OFF, SECURE_LEN) or d[16:36].hex() != EXPECT["sha1"]):
-        raise RomError(f"{path.name} is not this builder's ROM delta")
-    return d[36:]
-
-
-def make_delta(encrypted, plain):
-    """dev only: rom_delta.bin from the two forms of the supported dump (both checked)"""
-    if full_size_sha1(plain, EXPECT["size"]) != EXPECT["sha1"]:
-        raise RomError("the second file is not the supported (decrypted) dump")
-    if encrypted[HEAD:] != plain[HEAD:] or encrypted[:TAIL_OFF] != plain[:TAIL_OFF]:
-        raise RomError("the two files differ outside the header tail and the secure area")
-    if not secure_crc_ok(encrypted):
-        raise RomError("the first file's secure area does not match its header checksum: not an encrypted dump")
-    x = bytes(a ^ b for a, b in zip(encrypted[SECURE_OFF:HEAD], plain[SECURE_OFF:HEAD]))
-    return DELTA_MAGIC + struct.pack("<2I", SECURE_OFF, SECURE_LEN) + bytes.fromhex(EXPECT["sha1"]) + x
-
-
 def secure_crc_ok(rom):
     """the header's secure-area CRC16 (0x6C) is the one of the ENCRYPTED secure area 0x4000..0x7FFF: true for an
     untouched encrypted dump, false for a decrypted one"""
@@ -96,11 +118,12 @@ def form(rom):
     return "encrypted" if secure_crc_ok(rom) else "unknown"
 
 
-def normalise(rom, delta=None, expect=None):
-    """(rom, steps): the supported dump when `rom` is another known form of it, with the list of what was changed;
-    otherwise (rom, []) with rom untouched.  Nothing is trusted: a changed ROM is returned only when its full-size
-    SHA-1 is the supported dump's."""
-    e = dict(EXPECT)
+def normalise(rom, expect=None):
+    """(rom, steps): the supported (normalised) dump when `rom` is another form of it, with the list of what was
+    changed; otherwise (rom, []) with rom untouched.  The header tail is cleared and the region 0x4000..0x47FF is
+    replaced by secure_area(); nothing else is trusted: a changed ROM is returned only when its full-size SHA-1 is
+    the supported dump's, and an unchanged one is returned as it came (verify() checks that)."""
+    e = dict(dump_for(code_of(rom)) or EXPECT)
     e.update(expect or {})
     if len(rom) < HEAD or len(rom) > e["size"]:
         return rom, []
@@ -109,14 +132,10 @@ def normalise(rom, delta=None, expect=None):
     if head.count(0, TAIL_OFF, TAIL_END) != TAIL_END - TAIL_OFF:
         head[TAIL_OFF:TAIL_END] = bytes(TAIL_END - TAIL_OFF)
         steps.append("header tail 0x200..0x3FFF cleared")
-    if bytes(head[SECURE_OFF:SECURE_OFF + 8]) != SECURE_PLAIN:
-        if delta is None:
-            delta = read_delta()
-        if delta is not None:
-            plain = bytes(a ^ b for a, b in zip(head[SECURE_OFF:HEAD], delta))
-            if plain[:8] == SECURE_PLAIN:
-                head[SECURE_OFF:HEAD] = plain
-                steps.append("secure area 0x4000..0x47FF decrypted (rom_delta.bin)")
+    secure = secure_area(e["game_code"])
+    if bytes(head[SECURE_OFF:HEAD]) != secure:
+        head[SECURE_OFF:HEAD] = secure
+        steps.append("secure area 0x4000..0x47FF replaced by the constructed one (two SWI stubs, rest zero)")
     if not steps:
         return rom, []
     out = bytes(head) + rom[HEAD:]
@@ -147,14 +166,14 @@ def full_size_sha1(rom, size):
 
 def verify(rom, expect=None):
     """raises RomError with a message for the user, returns a dict of what was checked"""
-    e = dict(EXPECT)
-    e.update(expect or {})
     if len(rom) < nds.HEADER_SIZE:
         raise RomError("this is not an NDS ROM (shorter than its header)")
     h = nds.Header(rom)
+    e = dict(dump_for(h.game_code) or EXPECT)               # the supported dump of this game code
+    e.update(expect or {})
     if h.game_code != e["game_code"]:
         raise RomError(f"wrong game or region: game code {h.game_code!r}, the port needs {e['game_code']} "
-                       f"(GTA Chinatown Wars, Europe)")
+                       f"(GTA Chinatown Wars, Europe) or YGXE (USA)")
     if h.revision != e["revision"]:
         raise RomError(f"wrong revision: {h.revision}, the port needs revision {e['revision']}")
     if not nds.header_crc_ok(rom):
@@ -169,10 +188,6 @@ def verify(rom, expect=None):
         raise RomError(f"the ROM is longer than the original ({len(rom):,} > {size:,} bytes): a modified dump")
     sha1 = full_size_sha1(rom, size)
     if sha1 != e["sha1"]:
-        if form(rom) == "encrypted":
-            raise RomError("this dump has an encrypted secure area and could not be converted: "
-                           + ("builder/data/rom_delta.bin is missing" if not DELTA.is_file() else
-                              f"it is not the supported dump (SHA-1 {sha1})"))
         raise RomError(f"the ROM is not the supported dump (SHA-1 {sha1}, expected {e['sha1']}): a modified, "
                        f"patched or bad dump")
     return {"game_code": h.game_code, "revision": h.revision, "header_crc16": f"{h.header_crc:04x}",

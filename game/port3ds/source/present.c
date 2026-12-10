@@ -65,6 +65,16 @@ static u32 last_show_vbl, last_show_valid;
 static volatile u32 delay = 2;                   /* VBlanks from 'trig' to the VBlank at which the picture is handed over */
 static u32 st_changes;                          /* changes of the delay (each one is an uneven refresh) */
 
+/* gives back what a framebuffer set holds (linear memory, or VRAM when the set was made there) */
+static void set_free(Set *t)
+{
+    if (t->top_l) { if (t->vram) vramFree(t->top_l); else linearFree(t->top_l); }
+    if (t->top_r) { if (t->vram) vramFree(t->top_r); else linearFree(t->top_r); }
+    if (t->bot) { if (t->vram) vramFree(t->bot); else linearFree(t->bot); }
+    t->top_l = t->top_r = t->bot = NULL;
+    t->vram = 0;
+}
+
 int present_init(void)
 {
     if (port_switch_off("nopresent.txt")) {
@@ -99,6 +109,8 @@ int present_init(void)
         if (!t->top_l || !t->top_r || !t->bot) {
             port_trace("picture pacing: no memory for framebuffer set %d (linear free %lu KB, VRAM free %lu KB), off\n", i,
                        linearSpaceFree() >> 10, vramSpaceFree() >> 10);
+            for (int k = 0; k <= i; k++)                 /* the sets already taken (and this one's parts) go back */
+                set_free(&sets[k]);
             return 0;
         }
         if (!t->vram) {

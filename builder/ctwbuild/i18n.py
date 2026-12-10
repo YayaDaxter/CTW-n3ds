@@ -132,24 +132,36 @@ EN = {
     "европейская": "Europe",
     "другого региона": "another region",
     "Это GTA Chinatown Wars, но версия {region}, код {code}. Сборщик работает только с "
-    "европейской версией (код YGXP, ревизия 0). Нужен дамп именно европейского картриджа.":
+    "европейской (код YGXP) и американской (код YGXE) версиями, ревизия 0. Нужен дамп "
+    "картриджа одной из них.":
         "This is GTA Chinatown Wars, but a different version ({region}, code {code}). The builder works only with "
-        "the European version (code YGXP, revision 0). A dump of the European cartridge is needed.",
+        "the European (code YGXP) and USA (code YGXE) versions, revision 0. A dump of one of those cartridges "
+        "is needed.",
     "Это не файл игры Nintendo DS. Нужен файл .nds с GTA Chinatown Wars (Европа, YGXP).":
         "This is not a Nintendo DS game file. A .nds file of GTA Chinatown Wars (Europe, YGXP) is needed.",
     "Это другая игра (код {code}). Нужна GTA Chinatown Wars для Nintendo DS, европейская "
-    "версия (код YGXP, ревизия 0).":
+    "(код YGXP) или американская (код YGXE) версия, ревизия 0.":
         "This is a different game (code {code}). GTA Chinatown Wars for Nintendo DS is needed, the European "
-        "version (code YGXP, revision 0).",
+        "(code YGXP) or USA (code YGXE) version, revision 0.",
+    "Это GTA Chinatown Wars (США), но ревизия {rev}. Сборщик работает только с "
+    "ревизией 0 (Rev. 0).":
+        "This is GTA Chinatown Wars (USA), but revision {rev}. The builder works only with revision 0 (Rev. 0).",
+    "Файл игры - нужная версия (YGXE, ревизия 0), но его содержимое отличается от "
+    "оригинального картриджа: файл изменён, пропатчен (перевод, чит, трейнер) или "
+    "повреждён. Нужен чистый дамп. Подробности: {e}":
+        "The game file is the right version (YGXE, revision 0), but its contents differ from the original "
+        "cartridge: the file is modified, patched (translation, cheat, trainer) or damaged. A clean dump is needed. "
+        "Details: {e}",
+    "рецепт ({name})": "the recipe ({name})",
+    "карта прогрева сделана для европейской версии, в этой версии игры она не нужна (игра начнёт свою)":
+        "the heat map was made for the European version and is not used with this one (the game starts its own)",
+    "Подходит: GTA Chinatown Wars, США (YGXE), ревизия 0.":
+        "OK: GTA Chinatown Wars, USA (YGXE), revision 0.",
+    "  Игра подходит: GTA Chinatown Wars, США (YGXE), ревизия 0.":
+        "  The game is right: GTA Chinatown Wars, USA (YGXE), revision 0.",
     "Это GTA Chinatown Wars (Европа), но ревизия {rev}. Сборщик работает только с "
     "ревизией 0 (Rev. 0).":
         "This is GTA Chinatown Wars (Europe), but revision {rev}. The builder works only with revision 0 (Rev. 0).",
-    "Это «обычный» (зашифрованный) дамп игры, а сборщик принимает только расшифрованный "
-    "файл .nds. Расшифрованный дамп с картриджа снимает GodMode9 на консоли 3DS; уже "
-    "готовый файл можно расшифровать программой для ROM-файлов Nintendo DS.":
-        "This is a \"plain\" (encrypted) dump of the game, and the builder takes only a decrypted .nds file. "
-        "GodMode9 on a 3DS console makes a decrypted dump of the cartridge; a file made earlier can be decrypted "
-        "with a tool for Nintendo DS ROM files.",
     "Файл игры - нужная версия (YGXP, ревизия 0), но его содержимое отличается от оригинального "
     "картриджа: файл изменён, пропатчен (перевод, чит, трейнер) или повреждён. Нужен чистый дамп. "
     "Подробности: {e}":
@@ -202,10 +214,6 @@ EN = {
     # ---------------------------------------------------------------- build.py: describe
     "Подходит: GTA Chinatown Wars, Европа (YGXP), ревизия 0.":
         "OK: GTA Chinatown Wars, Europe (YGXP), revision 0.",
-    "Подходит: GTA Chinatown Wars, Европа (YGXP), ревизия 0. Файл в «обычном» (зашифрованном) виде - "
-    "сборщик сам приведёт его к нужному.":
-        "OK: GTA Chinatown Wars, Europe (YGXP), revision 0. The file is a \"plain\" (encrypted) dump - "
-        "the builder converts it itself.",
     "Подходит: GTA Chinatown Wars для PSP ({disc}).": "OK: GTA Chinatown Wars for PSP ({disc}).",
     "Найдено файлов .at3: {n}.": ".at3 files found: {n}.",
     "В этой папке нет файлов .at3. Выберите папку мода, в которой лежат "
@@ -244,9 +252,6 @@ EN = {
     "Шаг 1 из 5. Проверяю файл игры...": "Step 1 of 5. Checking the game file...",
     "  Игра подходит: GTA Chinatown Wars, Европа (YGXP), ревизия 0.":
         "  The game is right: GTA Chinatown Wars, Europe (YGXP), revision 0.",
-    "  Игра подходит: GTA Chinatown Wars, Европа (YGXP), ревизия 0. Файл был в зашифрованном виде - "
-    "преобразован.":
-        "  The game is right: GTA Chinatown Wars, Europe (YGXP), revision 0. The file was encrypted - converted.",
     "  Образ PSP подходит ({disc}).": "  The PSP image is right ({disc}).",
     "В папке мода нет файлов .at3. Выберите папку, в которой лежат RADIO1.at3, DFA.at3 "
     "и другие (обычно это папка Audio внутри мода).":

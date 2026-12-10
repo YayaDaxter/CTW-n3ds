@@ -53,6 +53,7 @@ builder/macapp/Info.plist
 builder/profiles/default.json
 builder/tests/*.py
 builder/data/prep_recipe.json
+builder/data/prep_recipe_us.json
 builder/data/ctw.rsf
 !builder/data/icons/icon*.bin         # the project's own station badges (tools/audio/make_station_icons.py), 3080 bytes each
 !builder/data/romhot_seed.bin         # block heat map only, no game bytes

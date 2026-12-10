@@ -99,16 +99,11 @@ enum L {
         Row("sec.game", "1. Файл игры", "1. Game file"),
         Row("hint.nds", "Перетащите сюда файл .nds или нажмите «Выбрать…»",
             "Drop the .nds file here or click “Choose…”"),
-        Row("dump.game", "GTA Chinatown Wars для Nintendo DS, Европа (YGXP), ревизия 0. ",
-            "GTA Chinatown Wars for Nintendo DS, Europe (YGXP), revision 0. "),
-        Row("dump.any", "Подойдёт файл .nds или .zip с ним.", "An .nds file or a .zip with it will do."),
-        Row("dump.both", "Подойдёт любой вид дампа (и «обычный», и расшифрованный) и .zip с ним.",
-            "Any kind of dump will do (both the “regular” and the decrypted one), and a .zip with it."),
-        Row("dump.decrypted",
-            "Нужен расшифрованный дамп (.nds или .zip с ним): «обычный» (зашифрованный) дамп эта программа не "
-            + "принимает.",
-            "A decrypted dump is needed (.nds or a .zip with it): this app does not take a “regular” (encrypted) "
-            + "dump."),
+        Row("dump.game", "GTA Chinatown Wars для Nintendo DS, Европа (YGXP) или США (YGXE), ревизия 0. ",
+            "GTA Chinatown Wars for Nintendo DS, Europe (YGXP) or USA (YGXE), revision 0. "),
+        Row("dump.any",
+            "Подойдёт любой вид дампа - «обычный» (зашифрованный) или расшифрованный, файл .nds или .zip с ним.",
+            "Any kind of dump will do - “regular” (encrypted) or decrypted, an .nds file or a .zip with it."),
         Row("sec.iso", "2. Образ PSP-версии (по желанию)", "2. PSP version image (optional)"),
         Row("hint.iso", "Перетащите сюда .iso или .cso - или оставьте пустым",
             "Drop an .iso or .cso here - or leave it empty"),
@@ -334,9 +329,9 @@ enum L {
             + "unchanged - folder Contents/Resources/stations. The mod's page: {0}"),
         Row("about.priv.private",
             "Только для личного использования. Программу и всё, что она делает, не выкладывайте и не передавайте: "
-            + "внутри чужая музыка радио-мода, файл rom_delta.bin (сделан из данных игры) и чужие программы.",
+            + "внутри чужая музыка радио-мода и чужие программы.",
             "For personal use only. Do not upload or give away the app or anything it makes: it holds the radio "
-            + "mod's third-party music, the file rom_delta.bin (made from the game's data) and third-party programs."),
+            + "mod's third-party music and third-party programs."),
         Row("about.priv.tools",
             "Чужие программы внутри: makerom (Project_CTR, MIT), bannertool (Steveice10, MIT), ffmpeg (FFmpeg, GPL). "
             + "Музыка станций - файлы радио-мода GTA IV, без изменений. Значок нарисован для этой программы.",

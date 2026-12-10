@@ -27,7 +27,7 @@
 
 /* ---- state shared with main.c ------------------------------------------------------------------------------- */
 PortState port;
-PortSettings port_set = {1.5f, 0.032f, 1, 0, 1, 1, 0, 1.f, 1, 1.f, 0, 0};    /* 2026-12-05: smoothing and PSP cars off (backlog) */    /* test34: car sides off (the user: A = the game's auto drive-by) */    /* defaults; menu.c / settings.txt change them */
+PortSettings port_set = {1.5f, 0.032f, 1, 3, 1, 1, 0, 1.f, 1, 1.f, 0, 0, PORT_DEF_FILTER2D, 0, 0, 0};    /* 0.4.1: C-stick camera locked&sync, 2D filter sharp (emulator build: pixel), 3D strength 1.5, pop-out mid */    /* 2026-12-05: smoothing and PSP cars off (backlog) */    /* test34: car sides off (the user: A = the game's auto drive-by) */    /* defaults; menu.c / settings.txt change them */
 
 /* ---- log and trace without stopping the game ------------------------------------------------------------------
  * Until test19 every log line was written to the SD card at once (fflush) and every trace line opened, appended and

@@ -13,7 +13,7 @@
  *
  * The settings live in port_set (rt_3ds.c), are read where they are used on every picture / frame, and are kept in
  * PORT_DIR/settings.txt ("key value" lines), read at start-up before render_init and written when the menu closes
- * with something changed.  The switch files of the tests (nowide.txt, stereo.txt, nostereo29.txt, noxradio.txt)
+ * with something changed.  The switch files of the tests (nowide.txt, stereo.txt, nostereo29.txt, noxradio.txt, filter2d.txt = 0 / 1 / 2; with PORT_ST_EXPERIMENTS 1 also nearfade.txt = 0 / 1 / 2, poplimit.txt = 0 / 1, convmode.txt = 0 / 1)
  * still win; an item that one of them fixes is marked with '*'.  nomenu.txt = ZL+ZR stops at once, as until
  * test29. */
 #include <3ds.h>
@@ -44,15 +44,19 @@ static const char *const st_pop_name[] = {"low", "mid", "high"};
 /* 2026-12-05 (the user): "Smooth textures" and "PSP cars" went to the backlog - no menu rows any more, off by
  * default; in DEV mode texsmooth.txt / hdcars.txt still turn them on.  A product build (romfs:/product.txt) has a
  * SAVE page instead: the save to / from sdmc:/3ds/ctw_save/ctw.sav. */
-enum { IT_STRENGTH, IT_POP, IT_WIDE, IT_TEXSMOOTH, IT_HDCARS, IT_CSTICK, IT_CAMSPEED, IT_WALK, IT_DRIVEBY, IT_FREEAIM, IT_AIMSPEED, IT_XRADIO, IT_MARK, IT_BACK,
+enum { IT_STRENGTH, IT_POP, IT_NEARFADE, IT_POPLIMIT, IT_CONVMODE, IT_WIDE, IT_FILTER2D, IT_TEXSMOOTH, IT_HDCARS, IT_CSTICK, IT_CAMSPEED, IT_WALK, IT_DRIVEBY, IT_FREEAIM, IT_AIMSPEED, IT_XRADIO, IT_MARK, IT_BACK,
        IT_EXIT, IT_EXPORT, IT_IMPORT, IT_N };
-static const char *const it_label[IT_N] = {"3D strength", "Pop-out", "Wide screen", "Smooth textures", "PSP cars", "C-stick camera", "Camera speed",
+static const char *const it_label[IT_N] = {"3D strength", "Pop-out", "Near objects", "Pop-out limit", "Screen plane", "Wide screen", "2D filter", "Smooth textures", "PSP cars", "C-stick camera", "Camera speed",
                                            "Walking", "Car shooting", "Free aim (ZR)", "Aim speed", "Extra radio", "Mark a bug", "Back to game",
                                            "Exit game", "Export save to SD", "Import save from SD"};
 static const char *const it_hint[IT_N][2] = {
     {"3D depth at the top of the", "3D slider"},
     {"How far things may come out", "of the screen"},
+    {"fade: as before; soft/hold: near", "things keep their pop-out (test)"},
+    {"on: pop-out at most 11 px per", "eye at any strength (test)"},
+    {"point: as before; blend/steady:", "smoother; anchor: far (test)"},
     {"Use the full 400 px top screen", ""},
+    {"Text / HUD: pixel = the DS's;", "soft = blurry; sharp = crisp"},
     {"Soften the city's and cars'", "texture pixels (experimental)"},
     {"PSP version's car models", "(hdcars.bin, experimental)"},
     {"peek: back when let go; locked!", "sync: stays; locked&sync: GTA"},
@@ -67,12 +71,19 @@ static const char *const it_hint[IT_N][2] = {
     {"Save the log and leave", ""},
     {"Copy the save to the SD card:", "3ds/ctw_save/ctw.sav"},
     {"Replace the save with SD card's", "3ds/ctw_save/ctw.sav"}};
+static const char *const f2d_name[3] = {"pixel", "soft", "sharp"};
+static const char *const nf_name[3] = {"fade", "soft", "hold"};   /* tx2 (temporary) */
+static const char *const cm_name[4] = {"point", "blend", "steady", "anchor"};   /* tx2 / tx3 (temporary) */
 static const char *const cam_name[4] = {"off", "peek", "locked!sync", "locked&sync"};   /* 2, 3: the user's names */
 #define NPAGE 5
 enum { PG_SCREEN, PG_CONTROLS, PG_CAR, PG_SAVE, PG_TEST };
 static const char *const page_name[NPAGE] = {"SCREEN", "CONTROLS", "CAR", "SAVE", "TEST"};
-static const int page_items[NPAGE][8] = {
-    {IT_STRENGTH, IT_POP, IT_WIDE, IT_EXIT, -1},       /* (B closes the menu: no "Back" row) */
+static const int page_items[NPAGE][9] = {
+#if PORT_ST_EXPERIMENTS
+    {IT_STRENGTH, IT_POP, IT_NEARFADE, IT_POPLIMIT, IT_CONVMODE, IT_WIDE, IT_FILTER2D, IT_EXIT, -1},
+#else
+    {IT_STRENGTH, IT_POP, IT_WIDE, IT_FILTER2D, IT_EXIT, -1},
+#endif       /* (B closes the menu: no "Back" row) */
     {IT_CSTICK, IT_CAMSPEED, IT_WALK, IT_FREEAIM, IT_AIMSPEED, IT_EXIT, -1},
     {IT_DRIVEBY, IT_XRADIO, IT_EXIT, -1},         /* test38: car shooting here (CONTROLS got "Aim speed") */
     {IT_EXPORT, IT_IMPORT, IT_EXIT, -1},          /* product builds only */
@@ -105,15 +116,26 @@ const char *menu_stop_reason(void)
 static int page_n(int p)
 {
     int n = 0;
-    while (n < 8 && page_items[pg_list[p]][n] >= 0)
+    while (n < 9 && page_items[pg_list[p]][n] >= 0)
         n++;
     return n;
+}
+
+/* tx2: the SCREEN page has seven rows (two temporary items): a tighter pitch so that EXIT stays above the hint */
+static int row_h(void)
+{
+    return page_n(page) > 6 ? 12 : ROW_H;
+}
+
+static int row_sy(void)                           /* tx2: the crowded SCREEN page uses the font at normal height */
+{
+    return page_n(page) > 6 ? 1 : 2;
 }
 
 static int row_y(int r)
 {
     int it = page_items[PG][r];
-    return ROW_Y0 + r * ROW_H + (it == IT_BACK || it == IT_EXIT ? 6 : 0);   /* a little apart from the rest */
+    return ROW_Y0 + r * row_h() + (it == IT_BACK || it == IT_EXIT ? (row_h() < ROW_H ? 4 : 6) : 0);   /* a little apart from the rest */
 }
 static PortSettings at_open;
 
@@ -153,6 +175,16 @@ void menu_settings_load(void)
                 port_set.st_pop = st_pop_opt[nearest(st_pop_opt, 3, v)];
             else if (!strcmp(key, "wide"))
                 port_set.wide = v != 0.f;
+            else if (!strcmp(key, "filter2d") && v >= 0.f && v <= 2.f)
+                port_set.filter2d = (int)(v + 0.5f);
+#if PORT_ST_EXPERIMENTS
+            else if (!strcmp(key, "nearfade") && v >= 0.f && v <= 2.f)
+                port_set.nearfade = (int)(v + 0.5f);
+            else if (!strcmp(key, "convmode") && v >= 0.f && v <= 3.f)
+                port_set.convmode = (int)(v + 0.5f);
+            else if (!strcmp(key, "poplimit") && v >= 0.f && v <= 1.f)
+                port_set.poplimit = (int)(v + 0.5f);
+#endif
             else if (!strcmp(key, "texsmooth") || !strcmp(key, "hdcars"))
                 n--;                               /* (test46 / test48 keys: ignored, see above) */
             else if (!strcmp(key, "cstick_cam"))
@@ -177,10 +209,10 @@ void menu_settings_load(void)
     if (port_storage_ok)
         port_store_unlock(0);
     port_trace("settings: %s (%d values): 3D strength %.2f, pop-out %.3f, wide %d, C-stick camera %d, extra radio %d, "
-               "walking %s, car shooting %s, camera speed %.1f; menu on ZL+ZR %s\n", f ? path : "defaults (no settings.txt)", n,
+               "walking %s, car shooting %s, camera speed %.1f, 2D filter %s, near objects %s, pop-out limit %s, screen plane %s; menu on ZL+ZR %s\n", f ? path : "defaults (no settings.txt)", n,
                (double)port_set.st_max, (double)port_set.st_pop, port_set.wide, port_set.cstick_cam, port_set.xradio,
                port_set.walk360 ? "360" : "8 ways", port_set.driveby ? "L left / R right, A = R" : "the game's (auto drive-by on A)", (double)port_set.cam_speed,
-               menu_on ? "on" : "off (nomenu.txt: ZL+ZR stops the game)");
+               f2d_name[port_set.filter2d % 3], nf_name[port_set.nearfade % 3], port_set.poplimit ? "on" : "off", cm_name[port_set.convmode & 3], menu_on ? "on" : "off (nomenu.txt: ZL+ZR stops the game)");
     port_trace("settings: smooth textures %s, PSP cars %s (backlog: off unless texsmooth.txt / hdcars.txt in DEV mode)\n",
                port_set.texsmooth ? "ON (texsmooth.txt)" : "off", port_set.hdcars ? "ON (hdcars.txt)" : "off");
 }
@@ -196,9 +228,17 @@ static int settings_save(void)
     int ok = 0;
     if (f) {
         fprintf(f, "# GTA CTW 3DS port settings, written by the ZL+ZR menu\n"
-                   "st_max %.2f\nst_pop %.3f\nwide %d\ncstick_cam %d\nxradio %d\nwalk360 %d\ncarside %d\ncam_speed %.1f\nfreeaim %d\naim_speed %.1f\n",
+                   "st_max %.2f\nst_pop %.3f\nwide %d\ncstick_cam %d\nxradio %d\nwalk360 %d\ncarside %d\ncam_speed %.1f\nfreeaim %d\naim_speed %.1f\nfilter2d %d\n"
+#if PORT_ST_EXPERIMENTS
+                   "nearfade %d\npoplimit %d\nconvmode %d\n"
+#endif
+                   ,
                 (double)port_set.st_max, (double)port_set.st_pop, port_set.wide, port_set.cstick_cam, port_set.xradio,
-                port_set.walk360, port_set.driveby, (double)port_set.cam_speed, port_set.freeaim, (double)port_set.aim_speed);
+                port_set.walk360, port_set.driveby, (double)port_set.cam_speed, port_set.freeaim, (double)port_set.aim_speed, port_set.filter2d
+#if PORT_ST_EXPERIMENTS
+                , port_set.nearfade, port_set.poplimit, port_set.convmode
+#endif
+                );
         ok = fclose(f) == 0;
     }
     port_store_unlock(1);
@@ -272,6 +312,18 @@ static void value_text(int it, char *out, size_t n)
         break;
     case IT_WIDE:
         snprintf(out, n, "%s%s", port_set.wide ? "on" : "off", forced & 1 ? "*" : "");
+        break;
+    case IT_FILTER2D:
+        snprintf(out, n, "%s%s", f2d_name[port_set.filter2d % 3], forced & 64 ? "*" : "");
+        break;
+    case IT_NEARFADE:
+        snprintf(out, n, "%s%s", nf_name[port_set.nearfade % 3], forced & 128 ? "*" : "");
+        break;
+    case IT_CONVMODE:
+        snprintf(out, n, "%s%s", cm_name[port_set.convmode & 3], forced & 512 ? "*" : "");
+        break;
+    case IT_POPLIMIT:
+        snprintf(out, n, "%s%s", port_set.poplimit ? "on" : "off", forced & 256 ? "*" : "");
         break;
     case IT_TEXSMOOTH:
         snprintf(out, n, "%s%s", port_set.texsmooth ? "on" : "off", forced & 16 ? "*" : "");
@@ -348,7 +400,7 @@ static void redraw(void)
     for (int r = 0; r < n; r++) {
         int it = page_items[PG][r], y = row_y(r);
         if (r == row)
-            fill(4, y - 1, MW - 8, ROW_H - 2, C_BAR);
+            fill(4, y - 1, MW - 8, row_h() - 2, C_BAR);
         char mk[24];
         int asking = confirm == it + 1;
         const char *label = asking ? (it == IT_EXIT ? "Exit? A = yes" : it == IT_EXPORT ? "Export? A = yes" : "Import? A = yes")
@@ -357,13 +409,13 @@ static void redraw(void)
             snprintf(mk, sizeof mk, "Marked: #%d", marks);
             label = mk;
         }
-        put_text(10, y, 1, 2, label, asking ? C_WARN : C_TEXT);
+        put_text(10, y + (row_sy() == 1 ? 1 : 0), 1, row_sy(), label, asking ? C_WARN : C_TEXT);
         char v[16];
         value_text(it, v, sizeof v);
         if (v[0]) {
             char b[24];
             snprintf(b, sizeof b, r == row ? "<%s>" : " %s ", v);
-            put_text(MW - 10 - text_w(b, 1), y, 1, 2, b, C_VALUE);
+            put_text(MW - 10 - text_w(b, 1), y + (row_sy() == 1 ? 1 : 0), 1, row_sy(), b, C_VALUE);
         }
     }
     int fy = MH - 34;
@@ -425,6 +477,32 @@ static void change(int it, int dir)
         port_event("menu: pop-out %s (%.3f)\n", st_pop_name[i], (double)port_set.st_pop);
         break;
     }
+    case IT_FILTER2D: {
+        int i = port_set.filter2d + dir;
+        if (i < 0 || i > 2)
+            return;
+        port_set.filter2d = i;
+        port_event("menu: 2D filter %s%s\n", f2d_name[i], render_forced() & 64 ? " (filter2d.txt keeps its mode)" : "");
+        break;
+    }
+    case IT_NEARFADE: {
+        int i = port_set.nearfade + dir;
+        if (i < 0 || i > 2)
+            return;
+        port_set.nearfade = i;
+        port_event("menu: near objects %s%s\n", nf_name[i], render_forced() & 128 ? " (nearfade.txt keeps its mode)" : "");
+        break;
+    }
+    case IT_CONVMODE:
+        port_set.convmode = (port_set.convmode + 1) & 3;   /* A / right steps up and wraps round */
+        port_event("menu: screen plane %s%s\n", cm_name[port_set.convmode],
+                   render_forced() & 512 ? " (convmode.txt keeps its setting)" : "");
+        break;
+    case IT_POPLIMIT:
+        port_set.poplimit = !port_set.poplimit;
+        port_event("menu: pop-out limit %s%s\n", port_set.poplimit ? "on (11 px per eye)" : "off",
+                   render_forced() & 256 ? " (poplimit.txt keeps its setting)" : "");
+        break;
     case IT_TEXSMOOTH:
         port_set.texsmooth = !port_set.texsmooth;
         port_event("menu: smooth textures %s%s\n", port_set.texsmooth ? "on" : "off",
@@ -529,7 +607,7 @@ int menu_input(u32 down, u32 held, int touched, u32 tx, u32 ty)
         }
         int hit = -1;                                /* a row: select it and do what A does */
         for (int r = 0; r < page_n(page); r++)
-            if ((int)ty >= row_y(r) - 1 && (int)ty < row_y(r) + ROW_H - 1 && tx >= 4 && tx < MW - 4)
+            if ((int)ty >= row_y(r) - 1 && (int)ty < row_y(r) + row_h() - 1 && tx >= 4 && tx < MW - 4)
                 hit = r;
         if (hit >= 0) {
             if (hit != row)
@@ -603,6 +681,10 @@ int menu_input(u32 down, u32 held, int touched, u32 tx, u32 ty)
             confirm = sel + 1;
             status[0][0] = status[1][0] = 0;
             port_event("menu: %s? (A again to confirm)\n", it_label[sel]);
+        } else if (sel == IT_FILTER2D) {
+            change(sel, port_set.filter2d == 2 ? -2 : 1);   /* A steps up and wraps round */
+        } else if (sel == IT_NEARFADE) {
+            change(sel, port_set.nearfade == 2 ? -2 : 1);
         } else if (sel == IT_STRENGTH || sel == IT_POP) {
             int was = sel == IT_STRENGTH ? nearest(st_max_opt, 5, port_set.st_max) : nearest(st_pop_opt, 3, port_set.st_pop);
             int last = sel == IT_STRENGTH ? 4 : 2;
@@ -625,7 +707,11 @@ void menu_close(void)
                   at_open.xradio != port_set.xradio || at_open.walk360 != port_set.walk360 ||
                   at_open.driveby != port_set.driveby || at_open.cam_speed != port_set.cam_speed ||
                   at_open.freeaim != port_set.freeaim || at_open.aim_speed != port_set.aim_speed ||
-                  at_open.texsmooth != port_set.texsmooth || at_open.hdcars != port_set.hdcars;
+                  at_open.texsmooth != port_set.texsmooth || at_open.filter2d != port_set.filter2d ||
+#if PORT_ST_EXPERIMENTS
+                  at_open.nearfade != port_set.nearfade || at_open.poplimit != port_set.poplimit || at_open.convmode != port_set.convmode ||
+#endif
+                  at_open.hdcars != port_set.hdcars;
     int saved = changed && settings_save();       /* (the game is still paused: the card write costs it nothing) */
     port_event("menu: closed at frame %lu; settings %s%s%s\n", port.frames,
                !changed ? "unchanged" : saved ? "saved to " : "NOT saved (write failed)", changed && saved ? port_save_dir : "",

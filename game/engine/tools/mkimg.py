@@ -72,6 +72,13 @@ OVL_FUNCS = ("Gui::cHudApp::Render()const", "Gui::cRadioApp::PrintAllBars()", "G
              "Gui::cTradeStatsApp::RenderPoly", "Gui::cTradeStatsApp::RenderTurf")
 
 
+# The only EU-specific address the patches use outside the common ARM9 code: the secure-area SWI stub "WaitByLoop"
+# (SVC 3; rt_hle.def "@0x0200030E").  In the USA dump (YGXE, rev 0) it sits at 0x020001D4: the 11 Thumb BLs of the
+# game code that call it differ from the EU ones by exactly that (the 12th BL, to the CpuSet stub, is not patched).
+# See builder/ctwbuild/rom.py (the constructed secure-area region carries both stubs).
+WAIT_BY_LOOP = {"YGXP": 0x0200030E, "YGXE": 0x020001D4}
+
+
 def fnv(data):
     h = 2166136261
     for b in data:
@@ -138,7 +145,13 @@ def make_stub(desc, thumb):
 
 
 def main():
-    rom = Path(sys.argv[1]).read_bytes()
+    # any form of the dump (encrypted / decrypted secure area, trimmed, .zip): the image is made from the NORMALISED
+    # ROM (builder/ctwbuild/rom.py: header tail cleared, 0x4000..0x47FF constructed) - the one the builder's recipe
+    # is applied to, so recipe apply == this file byte for byte
+    sys.path.insert(0, str(HERE.parents[2] / "builder"))
+    from ctwbuild import rom as romcheck
+    rom = romcheck.padded(romcheck.load(sys.argv[1]))
+    romcheck.verify(rom)
     out = Path(sys.argv[2])
     cats = set((sys.argv[sys.argv.index("--cats") + 1] if "--cats" in sys.argv else DEFAULT_CATS).split(","))
     segs, entry, _ = build_segments(rom)
@@ -183,6 +196,12 @@ def main():
     def mode(a):
         return isthumb.is_thumb(a, rd(a, size_of[a]))
 
+    code4 = rom[0x0C:0x10].decode("ascii", "replace")
+    if code4 not in WAIT_BY_LOOP:
+        sys.exit(f"mkimg: ROM game code {code4!r} is not supported")
+    wbl = WAIT_BY_LOOP[code4]
+    if rd(wbl, 4) != bytes.fromhex("03df7047"):             # svc #3; bx lr
+        sys.exit(f"mkimg: {code4}: no SVC 3 stub at {wbl:#010x} ({rd(wbl, 4).hex()})")
     hle = parse_hle_def()
     tramp = bytearray(TRAMP_SIZE)
     fix = []
@@ -216,6 +235,8 @@ def main():
                 continue
             if s.startswith("@0x"):
                 addrs = [int(s[1:], 16)]
+                if addrs[0] == 0x0200030E:                 # WaitByLoop: where this ROM has it
+                    addrs = [wbl]
                 thumb_forced = True
             elif s.startswith("=0x"):                    # a whole function, given by address instead of by name
                 addrs = [int(s[1:], 16)]
@@ -236,10 +257,10 @@ def main():
                 a0 = a & ~1
                 stub = add_stub(desc, th)
                 patch = thumb_patch(a0, stub) if th else arm_patch(stub)
-                if size < len(patch) and a not in (0x0200030E,):
+                if size < len(patch) and a != wbl:
                     problems.append(f"HLE function too small for a patch: {s} {a:#x} {size} bytes ({'thumb' if th else 'arm'})")
                     continue
-                if a == 0x0200030E:
+                if a == wbl:
                     wr(a0, const_patch(a0, True, 0, 4))
                 else:
                     wr(a0, patch)

@@ -7,21 +7,25 @@ One workflow builds the port's program, the "CTW Builder" packages for Windows a
 ELF, the tools (Windows, Linux, macOS), the packages, the macOS app and `.dmg`, the tests on Windows, Ubuntu latest
 and Ubuntu 22.04, and the release; see "State of the workflow" at the end.
 
-**No ROM and no secrets. No game data, unless the two optional repository variables are set.** The workflow never
+**No ROM and no secrets. No game data, and no file derived from it. One optional input: the stations pack.** The workflow never
 reads a ROM, and it uses no secret (the token is the read-only one GitHub gives every run). By default the packages
 hold the project's code, the port's ELF (the project's program, no game bytes), four tool programs and, on Windows
-and macOS, a Python; the user's own `.nds` meets them only on the user's computer. Two optional inputs change this,
-each only when its repository variable is set (Settings -> Secrets and variables -> Actions -> Variables):
+and macOS, a Python; the user's own `.nds` meets them only on the user's computer. The only optional build input
+is the stations pack, and it is used only when the repository variable `STATIONS_PACK_SHA256` is set (Settings ->
+Secrets and variables -> Actions -> Variables):
 
 - `STATIONS_PACK_SHA256`: the jobs `package` and `app-mac` download `stations-pack.tar` (seven radio stations of a
-  third-party fan mod, about 69 MB, **third-party music**) from this repository's own release `stations-pack` and
-  put it into the packages;
-- `ROM_DELTA_SHA256`: the same jobs download `rom_delta.bin` (2,084 bytes, **derived from the game**) from this
-  repository's own release `rom-delta` and put it into the packages.
+  third-party fan mod, about 69 MB, **third-party music**) from a release `stations-pack` of the same repository
+  and put it into the packages.
 
-Both are allowed only while the repository is private. Without the variables nothing of the kind is downloaded or
-put into a package, and the guards fail the job if such a file turns up. See "The stations pack" and "The ROM delta"
-below.
+The repository itself does not provide the pack or the variable. Without the variable nothing of the kind is
+downloaded or put into a package (the packages carry no stations), and the guards fail the job if such a file turns
+up. See "The stations pack" below.
+
+Up to v0.3.0 there were two more optional inputs, a 2 KB "ROM delta" and "US data". Since v0.4.0 they do not exist:
+the builder replaces the first 2 KB of the game's code with bytes of its own (see [HOW_IT_WORKS](HOW_IT_WORKS.md)), so
+any form of a dump is taken without an extra file, and the USA recipe is an ordinary file of the repository
+(`builder/data/prep_recipe_us.json`, no game bytes). The workflow no longer reads those inputs.
 
 ## When it runs
 
@@ -37,7 +41,7 @@ Inputs of a manual run:
 
 - `ffmpeg` (default on) — off: skip the ffmpeg build; the packages then build the game without PSP / mod music.
 - `mac` (default off) — also build the macOS arm64 app and its `.dmg` (jobs `tools-mac` and `app-mac`). macOS
-  runners are billed at 10x in a private repository. The app always carries ffmpeg: with `ffmpeg` off the macOS
+  runners use up 10x the minutes of a Linux runner where minutes are billed. The app always carries ffmpeg: with `ffmpeg` off the macOS
   jobs stop at once with a message.
 - `allow_unpinned` (default off) — a trial run: a download whose SHA-256 is still `TODO` only warns and prints the
   hash it got. A tag push never has this, so a release cannot be made from unverified downloads.
@@ -168,12 +172,13 @@ and, on Windows, `CTW Builder.bat` (the fallback launcher with a console). The j
   `python.exe` and `pythonw.exe` must be there (`CTW Builder.exe` starts `pythonw.exe`), and the zip's
   `LICENSE.txt` is copied to `files/licenses/python-LICENSE.txt`; without that file the job fails;
 - a guard that fails the job if a package holds a file that could be game data or a build output (`*.nds`,
-  `*.sav`, `*.iso`, `*.cia`, `*.3dsx`, `*.bnr`, `*.ctwa`, `*.at3`, `*.wad`, `rom_delta.bin`, `ctw_prep*`,
+  `*.sav`, `*.iso`, `*.cia`, `*.3dsx`, `*.bnr`, `*.ctwa`, `*.at3`, `*.wad`, `rom_delta.bin`, `rom_delta_us.bin`,
+  `ctw_prep*`,
   `splash.bin`, `symbols.csv`), a folder named `stations` or `mods`, or a text file with a personal path (a home
   folder or a mounted volume). `bundle.json` must say `public: true`, an empty `private`, `stations_pack` true and the slots 36-42 in
-  `stations` exactly when the variable `STATIONS_PACK_SHA256` is set (otherwise false and none) and `rom_delta` true
-  exactly when the variable `ROM_DELTA_SHA256` is set (then `files/data/rom_delta.bin`
-  is the one exempt file, see [The ROM delta](#the-rom-delta-optional-game-derived-data)). With the stations pack switched on (see [The stations pack](#the-stations-pack-optional-third-party-music))
+  `stations` exactly when the variable `STATIONS_PACK_SHA256` is set (otherwise false and none), and no `rom_delta` or
+  `us_data` key at all; `files/data/prep_recipe.json` and `prep_recipe_us.json` must be there.
+  With the stations pack switched on (see [The stations pack](#the-stations-pack-optional-third-party-music))
   exactly one folder is exempt, `files/stations`, and it is checked on its own;
 - Windows: `CTW-Builder-<version>-win.zip` (written with Python's `zipfile`); Linux:
   `CTW-Builder-<version>-linux.tar.gz` (keeps the executable bits).
@@ -186,7 +191,8 @@ Matrix `windows-latest`, `ubuntu-latest`, `ubuntu-22.04`. Windows uses the packa
 `files/python/python.exe`; every step runs in bash (Git Bash on Windows). Steps:
 
 1. `python -I -X utf8 -m unittest discover -s builder/tests` from the checkout (tests that need the ROM skip);
-2. `python -I -X utf8 <package>/files/app/server.py --selftest`;
+2. `python -I -X utf8 <package>/files/app/server.py --selftest`, and the data files: both recipes are there,
+   `rom_delta.bin` and `rom_delta_us.bin` are not, and `bundle.json` has no `rom_delta` or `us_data` key;
 3. `python -I -X utf8 <package>/files/ctw.py selfcheck`;
 4. the launcher, without a window (`CTW_BUILDER_NO_OPEN=1`, settings folder redirected into the job's folder
    through `APPDATA` / `XDG_CONFIG_HOME`): Windows starts `CTW Builder.exe`, Linux `sh ctw-builder.sh`. The step
@@ -221,7 +227,7 @@ own in `Contents/Resources/python`, so nothing has to be installed.
    only (each must be an arm64 program that loads system libraries only; a GPL / nonfree / version3 ffmpeg is
    refused), copies the Python tree without the parts the builder does not use, puts the licence texts into
    `Contents/Resources/licenses` (with the Python's own licence as `python-LICENSE.txt`), leaves out
-   `rom_delta.bin`, the starter save and all radio-mod audio, refuses to finish when a private file or a path of
+   the starter save and all radio-mod audio, refuses to finish when a private file or a path of
    the build computer is inside, signs every program ad-hoc, verifies the signature, runs the app's `--selftest`
    and writes `stage/CTW-Builder-<version>-mac.dmg` (the app and a link to the Applications folder).
    One exception to the path rule: the port's ELF and the Python tree may name the folders their own libraries
@@ -233,8 +239,8 @@ own in `Contents/Resources/python`, so nothing has to be installed.
    engine on the app's Python; after that no `__pycache__` in the app and the signature still verifies.
 4. The same guard as for the packages (private file names, a personal path in a text file, no `stations` or
    `mods` folder), and `bundle.json` must say `public: true` with empty `private`, `stations_pack` and `stations`
-   matching the variable `STATIONS_PACK_SHA256` (false and none when it is not set) and `rom_delta` matching the
-   variable `ROM_DELTA_SHA256` (see [The ROM delta](#the-rom-delta-optional-game-derived-data)). With the stations pack switched on, `Contents/Resources/stations` is the one exempt
+   matching the variable `STATIONS_PACK_SHA256` (false and none when it is not set), no `rom_delta` or `us_data`
+   key, and both recipes in `engine/data`. With the stations pack switched on, `Contents/Resources/stations` is the one exempt
    folder, `bundle.json` must name the slots 36-42 with `stations_pack: true`, and the self-test line must say
    `embedded stations [36, 37, 38, 39, 40, 41, 42] (stations pack)`.
 5. Unit tests (`builder/tests`) and `app/server.py --selftest` from the checkout, on the unpacked Python tree
@@ -263,11 +269,11 @@ the packages carry no music, as described above.
 
 What it is: seven radio stations (slots 36-42) of a fan-made radio mod for the PSP version of the game - music
 of GTA IV and EFLC radio stations, `.at3` files, about 69 MB, unchanged. **This is third-party music.** It is not
-in the repository, `tools/export_public.py` refuses it (`.at3` files, a `stations` folder, any file named
-`stations-pack*`), and it may be inside packages **only while the repository is private**.
+in the repository, and `tools/export_public.py` refuses it (`.at3` files, a `stations` folder, any file named
+`stations-pack*`).
 
-How the pack is made (on the developer's computer; needs the mod folder and the private file
-`builder/profiles/mod.local.json`, neither of which is in the repository):
+How a pack is made (on a computer that has the mod folder and a local profile
+`builder/profiles/mod.local.json`; neither is in the repository):
 
 ```sh
 python3 -I builder/ctw.py stations-pack /some/folder/stations-pack.tar
@@ -280,9 +286,9 @@ header in each, `index.json` exactly as the builder writes it, the slots 36-42 a
 compare the music with the mod: the content of a release's pack is pinned only by the SHA-256 in the variable
 below.
 
-Switching it on:
+Switching it on (for a repository that has such a pack):
 
-1. Create a release with the tag `stations-pack` in this repository and attach the file under the exact name
+1. Create a release with the tag `stations-pack` in the repository and attach the file under the exact name
    `stations-pack.tar`. The release must be published, not a draft: the workflow's token has `contents: read`,
    which does not show drafts. Marking it as a pre-release keeps it from being shown as the latest release.
 2. Repository settings -> Secrets and variables -> Actions -> Variables: set `STATIONS_PACK_SHA256` to the SHA-256
@@ -296,59 +302,15 @@ or `Contents/Resources/stations` (macOS), checks the copy, and writes `"stations
 `bundle.json`. A wrong hash, a missing asset or a pack with one file too many or too few fails the run. The
 guards accept that one folder with exactly `index.json` and the seven listed files; an `.at3` file anywhere else
 still fails the job. The `test` job expects the stations in the unpacked package exactly when the variable is
-set. A release made with the pack says so in its notes.
+set. When the variable is set, the draft release's notes also get a sentence saying that the packages carry the
+stations pack (third-party music) and must not be published.
 
 Switching it off: delete the variable `STATIONS_PACK_SHA256` (or set it to an empty value). The next run builds
 without music; nothing else has to change.
 
-**Before the repository is opened to the public**, all of this has to go, not only the variable:
-
-- delete the variable `STATIONS_PACK_SHA256`;
-- delete the release `stations-pack` and its tag;
-- delete every release (drafts included) whose packages were built with the pack, and the workflow artifacts
-  of such runs (artifacts expire after 5 days; a run's artifacts can also be deleted by hand);
-- build the packages again and check that `files/data/bundle.json` (in the app:
-  `Contents/Resources/engine/data/bundle.json`) says `"stations_pack": false`.
-
 The pack steps (`gh release download`, the hash check, the guards with the exempt folder) have run on GitHub in the
-release runs for the tags `v0.2.0` and `v0.2.1`. The pack command itself (making the tar) runs on the developer's
+release runs for the tags `v0.2.0` and `v0.2.1`. The pack command itself (making the tar) runs on the maintainer's
 computer only.
-
-## The ROM delta (optional, game-derived data)
-
-Off by default. When the repository variable `ROM_DELTA_SHA256` is empty or missing, nothing below happens: the
-packages take decrypted dumps only.
-
-What it is: `rom_delta.bin`, 2,084 bytes - the byte-wise difference between the encrypted and the decrypted
-secure area of the one supported game image (`builder/ctwbuild/rom.py`, `read_delta`). It lets the builder convert
-an encrypted dump. **It is derived from the game.** It is not in the repository (`.gitignore` and
-`tools/export_public.py` refuse a file of that name and a folder `delta-in`), and it may be inside packages **only
-while the repository is private**.
-
-Switching it on:
-
-1. Create a release with the tag `rom-delta` in this repository and attach the file under the exact name
-   `rom_delta.bin`. The release must be published, not a draft (the workflow's token has `contents: read`, which
-   does not show drafts).
-2. Repository settings -> Secrets and variables -> Actions -> Variables: set `ROM_DELTA_SHA256` to the file's
-   SHA-256 (64 lower-case hex digits; `shasum -a 256 rom_delta.bin`).
-
-Then the jobs `package` and `app-mac` each run `gh release download rom-delta --pattern rom_delta.bin` (with
-`GH_TOKEN: github.token`), compare the SHA-256 with the variable and pass `--rom-delta FILE` to `ctw.py bundle` /
-`ctw.py app`. The builder checks the file again (`rom.read_delta`), copies it to `files/data/rom_delta.bin`
-(Windows, Linux) or `Contents/Resources/engine/data/rom_delta.bin` (macOS) and writes `"rom_delta": true` into
-`bundle.json`. A wrong hash, a missing asset or a file that is not the builder's delta fails the run. The guards
-accept that one file at exactly that place, byte for byte the fetched one; a `rom_delta.bin` anywhere else, or in a
-package made without the option, still fails the job. `bundle.json` must say `rom_delta` true or false to match
-the variable (the `package`, `test` and `app-mac` jobs check it), and the app's self-test must report
-`encrypted dumps taken` exactly when the variable is set. A release made with the delta says so in its notes.
-
-Switching it off: delete the variable `ROM_DELTA_SHA256` and the release `rom-delta`. The next run builds packages
-that take decrypted dumps only.
-
-**Before the repository is opened to the public**, delete the variable, the release `rom-delta` and its tag, every
-release (drafts included) whose packages carry the delta and the workflow artifacts of such runs, build the
-packages again and check that `bundle.json` says `"rom_delta": false`.
 
 ## Filling the hashes (at every version change)
 
@@ -394,9 +356,9 @@ To change one of them (a new version):
 Changing a version means changing its URL, file name and hash together. For bannertool also see
 `TEMPLATE_SHA256` in `builder/ctwbuild/banner.py`: another bannertool version fails that check on purpose.
 
-## Minutes (private repository, estimate — not measured)
+## Minutes (estimate — not measured)
 
-GitHub bills every job rounded up to a minute; Windows counts 2x, macOS 10x.
+Where GitHub bills minutes, every job is rounded up to a minute; Windows counts 2x, macOS 10x.
 
 | Job | First run | Later runs (ffmpeg cached) | Billed |
 |---|---|---|---|
@@ -452,14 +414,15 @@ Python, the `.dmg`); the tests ran on `windows-latest`, `ubuntu-latest` and `ubu
 switched on.
 
 **Confirmed by the release run for the tag `v0.2.1` (2026-12-09, all jobs green: `elf`, `tools`, `tools-mac`,
-`package`, `app-mac`, `test` on the three runners, `release`):** the first run with the ROM delta steps (download
-from the release `rom-delta`, the hash check, the guards with the one exempt file, `bundle.json` and the app's
-self-test with `encrypted dumps taken`). Before that run one test failed (`public/.gitignore` lacked the line
-`delta-in/`); it was fixed and the run was repeated. Both macOS jobs run on `macos-15`.
+`package`, `app-mac`, `test` on the three runners, `release`):** the same shape of workflow, with the ROM delta
+steps that were removed in v0.4.0. Both macOS jobs run on `macos-15`.
 
-What the workflow cannot show is on a console: a `.cia` made by the macOS `.dmg` of release `v0.2.1` (PSP music and
-two extra stations) was installed on a New Nintendo 3DS XL and ran correctly (checked by a person, not by CI). No
-`.cia` made by the Windows or Linux package has been tried by a person or on a console.
+**Run on GitHub's servers:** the workflow in this form (without the delta and US-data steps, with both recipes in the
+packages and the new guards) ran for the tags `v0.4.0` and `v0.4.1` (2026-12-10); every job passed.
+
+What the workflow cannot show is on a console: a `.cia` made by the Windows package of `v0.2.2` was installed on a New Nintendo 3DS XL and ran correctly
+(checked by a person, not by CI), and a v0.4.1 build was installed and played on the same console (2026-12-10). No
+`.cia` made by the Linux package has been tried by a person or on a console.
 
 Still open:
 

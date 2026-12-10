@@ -34,7 +34,7 @@
       "tool": "builder/ctw.py rom (builder/ctwbuild/rom.py)",
       "run": ["{PY}", "-I", "builder/ctw.py", "rom", "{ROM}"],
       "outputs": [],
-      "verify": "game code YGXP, revision 0, header CRC16, SHA-1 17f1d2ce... of the full-size dump (.zip and trimmed dumps accepted)"
+      "verify": "game code YGXP, revision 0, header CRC16, SHA-1 cf584ecb... of the full-size NORMALISED dump (header tail cleared, 0x4000..0x47FF constructed: rom.py) (.zip and trimmed dumps accepted)"
     },
     {
       "id": "symbols-check",

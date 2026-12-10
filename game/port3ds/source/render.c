@@ -69,6 +69,45 @@ static C3D_Tex plane_tex[3];                 /* A under, A over, B (under) */
  * made there in the game was overwritten at once (test30 emulator, frame 9600: the lower half of the menu was
  * noise); VRAM is a pool of its own, written
  * by the CPU directly (as libctru's VRAM framebuffers).  Linear memory only when VRAM is full. */
+/* tx1: the "2D filter" setting (port menu, filter2d.txt).  0 pixel = the planes as they were (256x256 textures, GPU_NEAREST,
+ * drawn at 1.25x: every 4th pixel column / row is doubled); 1 soft = the same textures with GPU_LINEAR; 2 sharp = "sharp
+ * bilinear": a pre-pass draws the plane 2x with nearest into a 512x512 render-to-texture target (once a picture, not per
+ * eye), the final quad then samples that with GPU_LINEAR.  The pre-pass also multiplies colour by alpha (the planes
+ * hold straight alpha, transparent texels are 0,0,0,0), and the final quad blends with ONE / ONE_MINUS_SRC_ALPHA, so
+ * the filter does not pull black into the edges of glyphs.  Soft does the same pre-pass at 1x for the plane above the
+ * 3D (the only one with transparent texels); the planes under the 3D are opaque and are filtered as they are.
+ * Targets are made the first time a mode needs them (VRAM, 1 MB each); in mode 0 nothing is allocated or drawn. */
+static int f2d_file = -1;                    /* filter2d.txt: 0..2 forces the mode, -1 no file */
+/* tx2 (temporary, for the console comparison): "Near objects" (port menu, nearfade.txt) = what the pop-out of things
+ * nearer than half the screen plane's depth does: 0 fade (as before: the limit falls to nothing at ST_KNEE_X * half),
+ * 1 soft (it falls only to ST_SOFT_FLOOR of the limit, between 0.5 and ST_SOFT_FROM of the screen plane's depth),
+ * 2 hold (it stays at the limit: the shift is monotonic in depth).  "Pop-out limit" (poplimit.txt) = 1: the limit is
+ * at most ST_POP_CAP_PX pixels per eye whatever the strength.  Both default to off = the code of tx1. */
+#define ST_SOFT_FLOOR 0.6f
+#define ST_SOFT_FROM 0.1f
+#define ST_POP_CAP_PX 11.f
+static int nf_file = -1, pl_file = -1, cm_file = -1;   /* + convmode.txt 0..1 */
+/* tx2 "Screen plane" (convmode.txt): 0 point = the near reference is the depth below which ST_TAIL_NEAR (12 %) of the
+ * area lies (as before); 1 blend = the mean over the area between the ST_BAND_LO and ST_BAND_HI near tails (6 %..18 %):
+ * a near object that grows from 6 % to 18 % of the picture moves the screen plane from the background to itself
+ * continuously, instead of at the 12 % point at once (measured: intro plane, the conv jumped 54 -> 36 in 5 3D frames). */
+#define ST_BAND_LO 0.06f
+#define ST_BAND_HI 0.18f
+/* tx3 (offline study on the replica, tools/stereo/stsim2.py): 2 steady = the same mean over a wider band, 4 %..30 %
+ * (intro plane: windows of 0.5 s with a pop-out change > 6 px 205 -> 116; conv moves 3-14 % on average elsewhere);
+ * 3 anchor = the single near-tail point at 30 % instead of 12 % (the plane's swing nearly gone, but conv moves 26-44 %
+ * and the plane then sits at the pop-out clamp most of the time: for comparison only) */
+#define ST_BAND2_LO 0.04f
+#define ST_BAND2_HI 0.30f
+#define ST_TAIL_ANCHOR 0.30f       /* nearfade.txt 0..2 / poplimit.txt 0..1 force the setting, -1 no file */
+static float st_eye_now;                     /* the strength (E) of the latest picture, for the pop-out cap */
+static int f2d_now, f2d_last;                /* this picture's mode, the one before */
+static C3D_Tex rtt_tex[3];
+static C3D_RenderTarget *rtt_tg[3];
+static int rtt_ok[3];                        /* 0 not made, 1 made, -1 no memory */
+static int rtt_k[3];                         /* what the target holds: scale 1 or 2 (0: dirty, clear it first) */
+static int f2d_k[3];                         /* this picture: 0 = the plane's own texture, 1 / 2 = via rtt_tex at that scale */
+#define RT_FLIPV 0                           /* texture row order of a render target (checked in the emulator) */
 static C3D_Tex menu_tex;
 static int menu_tex_ok;                      /* 0 = not made yet, 1 = ok, -1 = no memory (the menu works blind) */
 static const char *menu_tex_where = "";
@@ -1061,10 +1100,35 @@ static float stereo_pop(void)
     return st_file >= 2 ? st_pop : port_set.st_pop;
 }
 
+static int nearfade_mode(void)
+{
+    int m = nf_file >= 0 ? nf_file : port_set.nearfade;
+    return m < 0 || m > 2 ? 0 : m;
+}
+
+static const char *const cm_name[4] = {"point", "blend", "steady", "anchor"};
+static int convmode_now(void)                   /* 0 point, 1 blend, 2 steady, 3 anchor */
+{
+    int m = cm_file >= 0 ? cm_file : port_set.convmode;
+    return m < 0 || m > 3 ? 0 : m;
+}
+
+/* the pop-out limit in use: stereo_pop() or its cap (tx2 "Pop-out limit" on: at most ST_POP_CAP_PX per eye = E * pop * 200) */
+static float pop_limited(float pop)
+{
+    int on = pl_file >= 0 ? pl_file : port_set.poplimit;
+    if (on && st_eye_now > 0.001f) {
+        float cap = ST_POP_CAP_PX / (200.f * st_eye_now);
+        if (cap < pop)
+            return cap;
+    }
+    return pop;
+}
+
 int render_forced(void)
 {
     return (wide_sw ? 0 : 1) | (st_file >= 1 ? 2 : 0) | (st_file >= 2 ? 4 : 0) | (st29 ? 0 : 8) | (smooth_sw ? 0 : 16) |
-           (h_sw ? 32 : 0);                  /* test48: the 2D helper on by helper.txt (the menu's "*file") */
+           (h_sw ? 32 : 0) | (f2d_file >= 0 ? 64 : 0) | (nf_file >= 0 ? 128 : 0) | (pl_file >= 0 ? 256 : 0) | (cm_file >= 0 ? 512 : 0);                  /* test48: the 2D helper on by helper.txt (the menu's "*file") */
 }
 static u32 stat_eye;                         /* the strength of the last picture, % of test28's full slider */
 
@@ -1180,11 +1244,27 @@ static void stereo_fit(const GxFrame *f)
             ain += hist[b];
         if (ain > ST_NEAR_CAP * asum)
             sc = ST_NEAR_CAP * asum / ain;
-        tail = (asum - ain + ain * sc) * ST_TAIL_NEAR;
+        int cmode = convmode_now();
+        tail = (asum - ain + ain * sc) * (cmode == 3 ? ST_TAIL_ANCHOR : ST_TAIL_NEAR);
         acc = 0;
         for (int b = ST_BINS - 1; b >= 0; b--) {
             acc += b > cut ? hist[b] * sc : hist[b];
             if (acc >= tail) { near_u = (float)(b + 1) * step; break; }
+        }
+        if (cmode == 1 || cmode == 2) {              /* tx2 blend: the mean of the quantile over the 6 %..18 % band (steady: 4 %..30 %) */
+            float tot = tail / ST_TAIL_NEAR, a0 = 0, sum = 0, ws = 0;
+            float lo_a = (cmode == 2 ? ST_BAND2_LO : ST_BAND_LO) * tot, hi_a = (cmode == 2 ? ST_BAND2_HI : ST_BAND_HI) * tot;
+            for (int b = ST_BINS - 1; b >= 0 && a0 < hi_a; b--) {
+                float a1 = a0 + (b > cut ? hist[b] * sc : hist[b]);
+                float ov = (a1 < hi_a ? a1 : hi_a) - (a0 > lo_a ? a0 : lo_a);
+                if (ov > 0.f) {
+                    sum += ov * (float)(b + 1) * step;   /* (the same convention as above: the bin's near edge) */
+                    ws += ov;
+                }
+                a0 = a1;
+            }
+            if (ws > 0.f)
+                near_u = sum / ws;
         }
     }
     tail = asum * ST_TAIL;
@@ -1277,17 +1357,35 @@ static void stereo_fit(const GxFrame *f)
  * one).  nostereo29.txt: the test28 rule (no fade; d is cut at 0 and at the two limits). */
 #define ST_KNEE_X 0.5f                       /* the fade starts at ST_KNEE_X * ST_INTR_W * conv (no shift nearer) */
 static int st_cut_sw = 1;                    /* 0: nostcut.txt */
-static struct { float conv, lo, hi, span; } st_draw = {1.f, -0.1f, 0.3f, 1.f};   /* what this frame's 3D is drawn with */
+static struct { float conv, lo, hi, span; int var; } st_draw = {1.f, -0.1f, 0.3f, 1.f, 0};   /* what this frame's 3D is drawn with */
 
-/* the knee uniform of port.v.pica for these parameters: x = slope of the fade, y = where it starts */
-static void stereo_knee(float conv, float lo, float out[2])
+/* the knee uniform of port.v.pica for these parameters: x = slope of the fade, y = where it starts, z = the floor
+ * (lowest = max(lo * w, min(x * (w - y), z * w))); var = nearfade_mode(): 0 fade (z = 0, as before tx2), 1 soft,
+ * 2 hold */
+static void stereo_knee(float conv, float lo, int var, float out[3])
 {
+    out[2] = 0.f;
     if (!st29 || !(conv > 0.f)) {
         out[0] = lo * 1e6f;                 /* lowest = lo * w (test28 rule) */
         out[1] = 0.f;
         return;
     }
-    float wf = ST_INTR_W * conv, wx = ST_KNEE_X * wf;
+    float wf = ST_INTR_W * conv;
+    if (var == 1 && lo < 0.f) {
+        /* soft: the line through (wf, lo * wf) and (w1, f * lo * w1); nearer than w1 the limit is f * lo * w */
+        float w1 = ST_SOFT_FROM * conv, f = ST_SOFT_FLOOR;
+        out[0] = lo * (wf - f * w1) / (wf - w1);
+        out[1] = w1 * (1.f - f * lo / out[0]);
+        out[2] = f * lo;
+        return;
+    }
+    if (var == 2 && lo < 0.f) {
+        out[0] = 0.f;                       /* hold: the floor is the full limit, the line never bites */
+        out[1] = 0.f;
+        out[2] = lo;
+        return;
+    }
+    float wx = ST_KNEE_X * wf;
     out[0] = lo * wf / (wf - wx);
     out[1] = wx;
 }
@@ -1295,8 +1393,8 @@ static void stereo_knee(float conv, float lo, float out[2])
 /* d(w) as port.v.pica computes it (in double: only the knots are taken from it) */
 static double stereo_d(double w, double conv, double lo, double hi, const float *kn)
 {
-    double wp = w > 0 ? w : 0, g = kn[0] * (wp - kn[1]);
-    g = g < 0 ? g : 0;
+    double wp = w > 0 ? w : 0, g = kn[0] * (wp - kn[1]), fl = kn[2] * wp;
+    g = g < fl ? g : fl;
     g = lo * wp > g ? lo * wp : g;
     double d = w - conv > g ? w - conv : g;
     return d < hi * wp ? d : hi * wp;
@@ -1305,16 +1403,18 @@ static double stereo_d(double w, double conv, double lo, double hi, const float 
 /* the depths where d changes its slope, increasing: every intersection of two of its lines where d really bends
  * (second difference); at most GX_ST_KNOTS (d is the min of a max of lines: the two ends of the fade, the two
  * limits; the test28 rule bends at 0 instead of the fade) */
-static int stereo_knots(float conv, float lo, float hi, float out[GX_ST_KNOTS])
+static int stereo_knots(float conv, float lo, float hi, int var, float out[GX_ST_KNOTS])
 {
-    float kn[2];
-    stereo_knee(conv, lo, kn);
-    double kx = kn[0], ky = kn[1], c = conv;
-    double cand[7] = {0, ky, kx != lo ? kx * ky / (kx - lo) : -1, lo < 1 ? c / (1 - lo) : -1,
-                      kx < 1 ? (c - kx * ky) / (1 - kx) : -1, c, hi < 1 ? c / (1 - hi) : -1};
-    double k[7];
+    float kn[3];
+    stereo_knee(conv, lo, var, kn);
+    double kx = kn[0], ky = kn[1], kf = kn[2], c = conv;
+    double cand[9] = {0, ky, kx != lo ? kx * ky / (kx - lo) : -1, lo < 1 ? c / (1 - lo) : -1,
+                      kx < 1 ? (c - kx * ky) / (1 - kx) : -1, c, hi < 1 ? c / (1 - hi) : -1,
+                      /* tx2, the floor's own lines (kf = 0: none of them): where the fade meets it, where the depth line does */
+                      kf != 0 && kf != lo && kx != kf ? kx * ky / (kx - kf) : -1, kf != 0 && kf != lo && kf < 1 ? c / (1 - kf) : -1};
+    double k[9];
     int n = 0;
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 9; i++) {
         double w = cand[i];
         if (!(w >= 0) || !(w < 1e6))
             continue;
@@ -1344,10 +1444,11 @@ static void stereo_publish(void)
         return;
     }
     float span = st_range > ST_MIN_RANGE ? st_range : ST_MIN_RANGE;
-    float pop = st29 ? stereo_pop() : ST_POP;
-    float par[GX_ST_PAR] = {mean_w, -pop * span / ST_FAR, ST_DEEP * span / ST_FAR, span};
+    float pop = pop_limited(st29 ? stereo_pop() : ST_POP);
+    int var = nearfade_mode();
+    float par[GX_ST_PAR] = {mean_w, -pop * span / ST_FAR, ST_DEEP * span / ST_FAR, span, (float)var};
     float k[GX_ST_KNOTS];
-    int n = stereo_on ? stereo_knots(par[0], par[1], par[2], k) : 0;   /* 3D off: nothing to cut for */
+    int n = stereo_on ? stereo_knots(par[0], par[1], par[2], var, k) : 0;   /* 3D off: nothing to cut for */
     gx_set_stereo_cut(par, k, n);
 }
 
@@ -1359,9 +1460,11 @@ static void stereo_take(const GxFrame *f)
         st_draw.lo = f->st_par[1];
         st_draw.hi = f->st_par[2];
         st_draw.span = f->st_par[3];
+        st_draw.var = (int)(f->st_par[4] + 0.5f);
     } else {
         float span = st_range > ST_MIN_RANGE ? st_range : ST_MIN_RANGE;
-        float pop = st29 ? stereo_pop() : ST_POP;
+        float pop = pop_limited(st29 ? stereo_pop() : ST_POP);
+        st_draw.var = nearfade_mode();
         st_draw.conv = mean_w;
         st_draw.lo = -pop * span / ST_FAR;
         st_draw.hi = ST_DEEP * span / ST_FAR;
@@ -1379,15 +1482,26 @@ extern uint32_t gx_last_swap_param;                    /* gxc.c: the parameter o
  * trace line with the stereo depths (raw and smoothed).  With emustereo.txt on the SD card also the per-triangle
  * stereo data, appended to stdump.bin, and every EMU_GX_EVERY frames the whole geometry frame in gxdump_NNNNN.bin
  * (40 MB in all) - replayed on the Mac (stereo rule, depth precision; test28 scratch tools stfit.py, zgap.py). */
-#define EMU_ST_FROM 5790
-#define EMU_ST_TO 8970
+#define EMU_ST_FROM 1500
+#define EMU_ST_TO 9000
 #define EMU_GX_EVERY 150
 static void emu_stereo_dump(const GxFrame *f)
 {
     static FILE *sd;
     static u32 last_full;
     static int dumps = -1;
-    if (port.frames < EMU_ST_FROM || port.frames >= EMU_ST_TO)
+    static u32 st_from = EMU_ST_FROM, st_to = EMU_ST_TO;    /* emustwin.txt "FROM TO" moves the window (tx3: gameplay) */
+    static int win_read;
+    if (!win_read) {
+        win_read = 1;
+        FILE *wf = fopen(PORT_DIR "/emustwin.txt", "r");
+        unsigned a, b;
+        if (wf) {
+            if (fscanf(wf, "%u %u", &a, &b) == 2) { st_from = a; st_to = b; }
+            fclose(wf);
+        }
+    }
+    if (port.frames < st_from || port.frames >= st_to)
         return;
     if (dumps < 0)
         dumps = port_switch_off("emustereo.txt");
@@ -1401,6 +1515,9 @@ static void emu_stereo_dump(const GxFrame *f)
                (double)(f->nknots > 0 ? f->knots[0] : 0), (double)(f->nknots > 1 ? f->knots[1] : 0),
                (double)(f->nknots > 2 ? f->knots[2] : 0), (double)(f->nknots > 3 ? f->knots[3] : 0), f->ncut, f->nadd,
                f->ncut_out, f->ncut_full);
+    if (nearfade_mode() || pop_limited(1.f) < 1.f || convmode_now())
+        port_trace("STVAR f%lu sw%lu nearfade %d poplimit %d convmode %d E %.4g\n", port.frames, cur_swap, st_draw.var,
+                   (pl_file >= 0 ? pl_file : port_set.poplimit), convmode_now(), (double)st_eye_now);
     if (!dumps)
         return;
     if (!sd)
@@ -1906,12 +2023,12 @@ static void draw_3d(float sx, float eye)
     /* eye = +-(3D slider).  The far reference depth gets a shift of ST_FAR, the near one none; see stereo_fit().
      * The parameters are the ones the frame was cut for (st_draw, see the stereo cuts) */
     float span = st_draw.span, conv = st_draw.conv;
-    float kn[2];
-    stereo_knee(conv, st_draw.lo, kn);
+    float kn[3];
+    stereo_knee(conv, st_draw.lo, st_draw.var, kn);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, u_params, sx, eye * ST_FAR / span, conv, 0.f);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, u_stereo, st_draw.lo, st_draw.hi, fine_depth ? 1.f : 0.5f,
                   fine_depth ? 0.f : -0.5f);
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, u_knee, kn[0], kn[1], 0.f, 0.f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, u_knee, kn[0], kn[1], kn[2], 0.f);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, u_view, view3d[0] * vz, view3d[1] * vz, view3d[2] * vz, view3d[3] * vz);
     C3D_BufInfo *bi = C3D_GetBufInfo();
     BufInfo_Init(bi);
@@ -2011,6 +2128,22 @@ static u32 add_rect(u32 c, float x0, float x1, int y0, int y1, float z)
     return first;
 }
 
+/* tx1: a plane quad that samples the pre-pass target: the pre-pass draws the plane rotated (the shader's 90 degrees) at
+ * scale k into the middle of the 512x512 target (x: 192 k rows of the picture, y: 256 k columns), so the texture
+ * coordinates are the pre-pass's own mapping read back */
+static u32 add_quad_r(float z, int k)
+{
+    u32 first = add_quad(1, 1, 1, 1, 0.75f, z);
+    for (int v = 0; v < 6; v++) {
+        Vert *o = &vquad[first + v];
+        float qx = o->x, qy = o->y;
+        float V0 = (1.f - 0.5f * (float)k * qx) * 0.5f;
+        o->s = (0.375f * (float)k * qy + 1.f) * 0.5f;
+        o->t = RT_FLIPV ? 1.f - V0 : V0;
+    }
+    return first;
+}
+
 static int quad_always;                      /* test40: the wide side bars win over any 3D depth */
 static void draw_quad(u32 first, C3D_Tex *t, float sx)
 {
@@ -2072,11 +2205,11 @@ static u32 add_xhair(void)
 
 static void draw_xhair(u32 first, float sx, float eye)
 {
-    float span = st_draw.span, conv = st_draw.conv, kn[2];
-    stereo_knee(conv, st_draw.lo, kn);
+    float span = st_draw.span, conv = st_draw.conv, kn[3];
+    stereo_knee(conv, st_draw.lo, st_draw.var, kn);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, u_params, sx, eye * ST_FAR / span, conv, 0.f);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, u_stereo, st_draw.lo, st_draw.hi, fine_depth ? 1.f : 0.5f, fine_depth ? 0.f : -0.5f);
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, u_knee, kn[0], kn[1], 0.f, 0.f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, u_knee, kn[0], kn[1], kn[2], 0.f);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, u_view, view3d[0] * vz, view3d[1] * vz, view3d[2] * vz, view3d[3] * vz);
     C3D_BufInfo *bi = C3D_GetBufInfo();
     BufInfo_Init(bi);
@@ -2091,9 +2224,27 @@ static void draw_xhair(u32 first, float sx, float eye)
     C3D_DrawArrays(GPU_TRIANGLES, first, 24);
 }
 
+/* tx1: a plane quad: its own texture, or (2D filter soft / sharp) the pre-pass texture with premultiplied blending */
+static void alpha_blend_std(void)
+{
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA);
+}
+
+static void draw_plane(u32 first, u32 first_r, int i, float sx)
+{
+    if (!f2d_k[i] || first_r == ~0u) {
+        draw_quad(first, &plane_tex[i], sx);
+        return;
+    }
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA);
+    draw_quad(first_r, &rtt_tex[i], sx);
+    alpha_blend_std();
+}
+
 /* quads of one frame */
 typedef struct Quads {
     u32 under, over, clear, bright[2];
+    u32 under_r, over_r;                     /* tx1: the same quads sampling the render-to-texture planes, ~0 = none */
     u32 fade;                                /* BLDCNT brightness effect on the 3D layer, ~0 = none */
     int skip3d;                              /* the fade is total: the 3D is not visible at all */
     u32 bars, nbars;                         /* wide: the side pieces of the bars (over_bars), 2 per run */
@@ -2107,7 +2258,7 @@ static void draw_screen(C3D_RenderTarget *tg, int eng, float sx, float eye, cons
     C3D_RenderTargetClear(tg, C3D_CLEAR_ALL, 0x000000FF, 0);
     C3D_FrameDrawOn(tg);
     C3D_DepthMap(true, -1.f, 0.f);
-    draw_quad(q->under, &plane_tex[eng ? 2 : 0], sx);
+    draw_plane(q->under, q->under_r, eng ? 2 : 0, sx);
     int wide = wide_now && tg != bottom;             /* the 3D (and what covers it) over the whole width */
     float wsx = wide ? 1.f : sx;
     if (eng == 0 && plane_info[0].has3d) {
@@ -2140,7 +2291,7 @@ static void draw_screen(C3D_RenderTarget *tg, int eng, float sx, float eye, cons
         if (q->fade != ~0u)
             draw_quad(q->fade, 0, wsx);
         if (plane_info[0].over_used)
-            draw_quad(q->over, &plane_tex[1], sx);
+            draw_plane(q->over, q->over_r, 1, sx);
         if (wide) {
             quad_always = 1;                         /* test40: (console test38, every sniper scene: a thin column
                                                       * of the city at both screen edges) */
@@ -2153,6 +2304,89 @@ static void draw_screen(C3D_RenderTarget *tg, int eng, float sx, float eye, cons
         draw_quad(q->bright[eng], 0, wide && eng == 0 ? wsx : sx);
     if (tg == bottom && q->menu != ~0u)
         draw_quad(q->menu, &menu_tex, sx);           /* last: nothing of the DS screen covers it */
+}
+
+/* ---- the 2D filter's pre-pass (tx1) -------------------------------------------------------------------------- */
+static int rtt_get(int i)
+{
+    if (rtt_ok[i])
+        return rtt_ok[i] > 0;
+    rtt_ok[i] = -1;
+    u32 v0 = vramSpaceFree();
+    if (C3D_TexInitVRAM(&rtt_tex[i], 512, 512, GPU_RGBA8)) {
+        rtt_tg[i] = C3D_RenderTargetCreateFromTex(&rtt_tex[i], GPU_TEXFACE_2D, 0, -1);   /* no depth buffer */
+        if (rtt_tg[i]) {
+            C3D_TexSetFilter(&rtt_tex[i], GPU_LINEAR, GPU_LINEAR);
+            C3D_TexSetWrap(&rtt_tex[i], GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+            rtt_ok[i] = 1;
+        } else
+            C3D_TexDelete(&rtt_tex[i]);
+    }
+    port_trace(" render: 2D filter target %d (512x512 RGBA8, VRAM) %s; VRAM free %lu KB -> %lu KB\n", i,
+               rtt_ok[i] > 0 ? "made" : "NOT available (the plane stays as pixel)", v0 >> 10, vramSpaceFree() >> 10);
+    return rtt_ok[i] > 0;
+}
+
+/* plane i, nearest, premultiplied, at scale k into the middle of its target */
+static void prepass(int i, u32 first, int k)
+{
+    if (rtt_k[i] != k) {
+        C3D_RenderTargetClear(rtt_tg[i], C3D_CLEAR_COLOR, 0, 0);   /* (the border and the other scale's leftovers: transparent) */
+        rtt_k[i] = k;
+    }
+    C3D_FrameDrawOn(rtt_tg[i]);
+    C3D_DepthMap(true, -1.f, 0.f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, u_params, 0.5f * (float)k, 0, 1.f, 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, u_view, 1.f, 0.375f * (float)k, 0, 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, u_stereo, -1.f, 1.f, 0.5f, -0.5f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, u_knee, 0.f, 0.f, 0.f, 0.f);
+    C3D_BufInfo *bi = C3D_GetBufInfo();
+    BufInfo_Init(bi);
+    BufInfo_Add(bi, vquad, sizeof(Vert), 3, 0x210);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ZERO, GPU_ONE, GPU_ZERO);   /* rgb * a, a */
+    C3D_TexEnv *env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexBind(0, &plane_tex[i]);
+    C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
+    C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+    C3D_DrawArrays(GPU_TRIANGLES, first, 6);
+    C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);          /* the state every picture starts with (gpu_setup) */
+    C3D_AlphaTest(true, GPU_GREATER, 0);
+    alpha_blend_std();
+}
+
+/* once a picture (not per eye), before the screens: the mode, the filters of the textures, the pre-pass of the planes shown */
+static void filter2d_frame(Quads *q, int top_eng, int bot_eng)
+{
+    f2d_k[0] = f2d_k[1] = f2d_k[2] = 0;
+    if (f2d_now != f2d_last) {
+        f2d_last = f2d_now;
+        for (int i = 0; i < 3; i++)                       /* soft: the planes under the 3D are sampled directly */
+            C3D_TexSetFilter(&plane_tex[i], i != 1 && f2d_now == 1 ? GPU_LINEAR : GPU_NEAREST,
+                             i != 1 && f2d_now == 1 ? GPU_LINEAR : GPU_NEAREST);
+        port_trace(" render: 2D filter now %s at picture %lu\n", f2d_now == 2 ? "sharp" : f2d_now == 1 ? "soft" : "pixel", frame_no);
+    }
+    if (!f2d_now)
+        return;
+    /* all the targets this mode needs at once, the first time (VRAM is not taken in pieces while the game fills it) */
+    for (int i = 0; i < 3; i++)
+        if (rtt_ok[i] == 0 && (f2d_now == 2 || i == 1))
+            rtt_get(i);
+    int over = plane_info[0].has3d && plane_info[0].over_used;
+    int shown[3] = {0, over, 0};
+    shown[top_eng ? 2 : 0] = 1;
+    if (render_bottom_gpu)
+        shown[bot_eng ? 2 : 0] = 1;
+    for (int i = 0; i < 3; i++) {
+        if (!shown[i] || (f2d_now == 1 && i != 1) || !rtt_get(i))
+            continue;
+        int k = f2d_now == 2 ? 2 : 1;
+        u32 first = i == 1 ? q->over : q->under;
+        prepass(i, first, k);
+        f2d_k[i] = k;
+    }
 }
 
 /* 256x192 RGBA plane (row 0 on top) -> the 256x256 PICA texture (8x8 Morton tiles, rows from the bottom, bytes
@@ -2448,6 +2682,10 @@ int render_init(void)
     st29 = !port_switch_off("nostereo29.txt");
     st_cut_sw = !port_switch_off("nostcut.txt");
     FILE *sf = port_dev_open("stereo.txt", "rb");
+#ifdef CTW_EMU
+    if (!sf && port_product)                              /* the emulator rig's CIA is a product build: this file still works (tx2) */
+        sf = fopen(PORT_DIR "/stereo.txt", "rb");
+#endif
     if (sf) {
         float m = 0, pp = 0;
         int k = fscanf(sf, "%f %f", &m, &pp);
@@ -2461,6 +2699,43 @@ int render_init(void)
         }
         fclose(sf);
     }
+    FILE *ff = port_dev_open("filter2d.txt", "rb");      /* tx1: 0 pixel, 1 soft, 2 sharp (DEV mode only) */
+#ifdef CTW_EMU
+    if (!ff && port_product)                              /* the emulator rig's CIA is a product build: this one file still works */
+        ff = fopen(PORT_DIR "/filter2d.txt", "rb");
+#endif
+    if (ff) {
+        int m = -1;
+        if (fscanf(ff, "%d", &m) == 1 && m >= 0 && m <= 2)
+            f2d_file = m;
+        fclose(ff);
+    }
+#if PORT_ST_EXPERIMENTS
+    for (int k = 0; k < 3; k++) {                         /* tx2: nearfade.txt 0..2, poplimit.txt 0..1, convmode.txt 0..1 (DEV mode; the emulator's CIA too) */
+        const char *nm = k == 2 ? "convmode.txt" : k ? "poplimit.txt" : "nearfade.txt";
+        FILE *nf = port_dev_open(nm, "rb");
+#ifdef CTW_EMU
+        if (!nf && port_product) {
+            char pth[64];
+            snprintf(pth, sizeof pth, PORT_DIR "/%s", nm);
+            nf = fopen(pth, "rb");
+        }
+#endif
+        if (nf) {
+            int m = -1;
+            if (fscanf(nf, "%d", &m) == 1 && m >= 0 && m <= (k == 2 ? 3 : k ? 1 : 2)) {
+                if (k == 2) cm_file = m; else if (k) pl_file = m; else nf_file = m;
+            }
+            fclose(nf);
+        }
+    }
+#endif
+    port_trace(" render: near objects %s%s, pop-out limit %s%s\n", nearfade_mode() == 2 ? "hold" : nearfade_mode() == 1 ? "soft" : "fade",
+               nf_file >= 0 ? " (nearfade.txt)" : "", (pl_file >= 0 ? pl_file : port_set.poplimit) ? "11 px" : "off", pl_file >= 0 ? " (poplimit.txt)" : "");
+    port_trace(" render: screen plane %s%s\n", cm_name[convmode_now()], cm_file >= 0 ? " (convmode.txt)" : "");
+    port_trace(" render: 2D filter %s%s\n", port_set.filter2d == 2 ? "sharp" : port_set.filter2d == 1 ? "soft" : "pixel",
+               f2d_file >= 0 ? (f2d_file == 2 ? ", forced sharp by filter2d.txt" : f2d_file == 1 ? ", forced soft by filter2d.txt" :
+                                ", forced pixel by filter2d.txt") : "");
     gx_set_pica_depth(fine_depth);
     FILE *zf = port_dev_open("zbias.txt", "rb");
     if (zf) {
@@ -2891,6 +3166,14 @@ static int render_do(int use_ds)
     Quads q;
     q.under = add_quad(1, 1, 1, 1, 0.75f, QUAD_FAR);
     q.over = add_quad(1, 1, 1, 1, 0.75f, QUAD_NEAR);
+    q.under_r = q.over_r = ~0u;
+    f2d_now = use_ds ? (f2d_file >= 0 ? f2d_file : port_set.filter2d) : 0;
+    if (f2d_now < 0 || f2d_now > 2)
+        f2d_now = 0;
+    if (f2d_now) {                                   /* (the pre-pass quads: only when a filter is on) */
+        q.under_r = add_quad_r(QUAD_FAR, 2);
+        q.over_r = add_quad_r(QUAD_NEAR, f2d_now == 2 ? 2 : 1);
+    }
     q.clear = ~0u;
     u32 cc = use_ds ? hw_snap.clear_color : 0;         /* CLEAR_COLOR: rgb555, alpha in bits 16-20 */
     if ((cc >> 16) & 31) {
@@ -2932,6 +3215,7 @@ static int render_do(int use_ds)
     int a_on_top = use_ds ? (hw_snap.powcnt & 0x8000) != 0 : 1;
     int top_eng = a_on_top ? 0 : 1, bot_eng = 1 - top_eng;
     float eye = stereo_strength(slider);                /* scaled to a shift in draw_3d() */
+    st_eye_now = eye;
     stat_eye = (u32)(eye * 100.f + 0.5f);
     wide_now = wide_on && use_ds && top_eng == 0 && plane_info[0].has3d && view_px[0] == 0 && view_px[2] == 255
                && over_edges < 96;
@@ -2956,6 +3240,7 @@ static int render_do(int use_ds)
         }
     }
 #endif
+    filter2d_frame(&q, top_eng, bot_eng);
     /* the 3D (engine A) is only shown in stereo when engine A is on the top screen */
     port.rstage = ST_DRAW_TOP;
     draw_screen(top_l, top_eng, 0.8f, -eye, &q);

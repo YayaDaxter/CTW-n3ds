@@ -511,6 +511,18 @@ def api(name, d):
     return None
 
 
+ICON_NAME = "ctw_builder.ico"
+
+
+def icon_path():
+    """the project's own icon: next to this script in a package (bundle copies it there), else builder/launcher/
+    in the development tree; None when there is none (the server then answers 404)"""
+    for p in (HERE / ICON_NAME, HERE.parent / "launcher" / ICON_NAME):
+        if p.is_file():
+            return p
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "CTWBuilder"
 
@@ -530,6 +542,11 @@ class Handler(BaseHTTPRequestHandler):
         return host in ("127.0.0.1", "localhost")
 
     def do_GET(self):
+        if self._ok_host() and self.path == "/favicon.ico":       # the window's / taskbar's icon: no token, no secret
+            ico = icon_path()
+            if not ico:
+                return self._send(404, b"not found", "text/plain")
+            return self._send(200, ico.read_bytes(), "image/x-icon")
         if not self._ok_host() or self.path != f"/{TOKEN}/":
             return self._send(403, b"forbidden", "text/plain")
         S.last_seen, S.closed_at, S.page_seen = time.time(), None, True
@@ -590,6 +607,12 @@ def selftest(lang=None):
         emb = init.get("embedded_stations")
         if not isinstance(emb, list) or not str(init.get("mod_page", "")).startswith("https://"):
             bad.append("init: embedded_stations / mod_page")
+        if 'rel="icon"' not in page or "/favicon.ico" not in page:
+            bad.append("page lacks the icon link")
+        if icon_path():
+            with LOCAL.open(url.rsplit("/", 2)[0] + "/favicon.ico", timeout=10) as r:
+                if r.status != 200 or r.headers.get("Content-Type") != "image/x-icon" or r.read(4) != b"\0\0\1\0":
+                    bad.append("favicon.ico")
         if 'id="mod-link"' not in page:
             bad.append("page lacks the mod link")
         for need in ('id="lang-ru"', 'id="lang-en"', '"set_lang"', "const TEXT = {"):

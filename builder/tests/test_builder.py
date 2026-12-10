@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "builder"))
 from ctwbuild import audio, build, bundle, cia, icons, iso, macapp, stationpack   # noqa: E402
+from ctwbuild import rom as romcheck   # noqa: E402
 
 SEC = 2048
 PROFILE = audio.load_profile(ROOT / "builder" / "profiles" / "default.json")
@@ -425,8 +426,8 @@ class Seeds(unittest.TestCase):
             for name in bundle.SEEDS:
                 here = (ROOT / "builder" / "data" / name).is_file()
                 self.assertEqual((Path(d) / name).is_file(), here)
-            self.assertEqual(private, ["data/seed_save_100.sav"]
-                             if (ROOT / "builder" / "data" / "seed_save_100.sav").is_file() else [])
+            self.assertEqual(private, [f"data/{n}" for n, (_, secret) in bundle.SEEDS.items()
+                                       if secret and (ROOT / "builder" / "data" / n).is_file()])
             self.assertEqual(len(msg), len(bundle.SEEDS))
 
 
@@ -685,7 +686,8 @@ class Api(unittest.TestCase):
         self.assertEqual(e["default_out"], build.default_out())
         self.assertEqual(e["embedded_stations"], [])              # the project carries no stations folder
         self.assertFalse(e["public"])                             # no bundle.json in the project
-        self.assertEqual(e["encrypted_ok"], build.encrypted_ok())
+        for gone in ("encrypted_ok", "us_ok", "us_data", "rom_delta"):      # the delta machinery is gone (v0.4.0)
+            self.assertNotIn(gone, e)
 
     def test_describe(self):
         rc, lines = api({"cmd": "describe"})
@@ -895,7 +897,7 @@ class StationsPack(unittest.TestCase):
             (d / "files" / "RADIO1.at3").write_bytes(b"x")                # the right name in the wrong place
             (d / "stations").mkdir()                                      # a second stations folder
             (d / "files" / "data").mkdir()
-            (d / "files" / "data" / "rom_delta.bin").write_bytes(b"x")
+            (d / "files" / "data" / "rom_delta.bin").write_bytes(b"x")      # never accepted, not even by name
             self.assertEqual(bundle.private_left(d, pack="files/stations"),
                              ["files/RADIO1.at3", "files/data/rom_delta.bin", "files/stations/ANVIL.at3", "stations"])
             (d / "files" / "stations" / "index.json").unlink()            # no index: nothing in it is accepted
@@ -955,20 +957,20 @@ class StationsPack(unittest.TestCase):
                 macapp.make(Path(d) / "out", public=True, mod=d, stations_pack=d)
             self.assertFalse((Path(d) / "out").exists())
 
-    def test_app_refuses_a_rom_delta_wrongly(self):
-        """ctw.py app --rom-delta: public only, and a file rom.read_delta accepts; refused before anything is built"""
-        with tempfile.TemporaryDirectory() as d:
-            d = Path(d)
-            (d / "wrong.bin").write_bytes(b"not a delta")
-            with self.assertRaisesRegex(macapp.AppError, "--rom-delta is for --public only"):
-                macapp.make(d / "out", stations="none", rom_delta=d / "wrong.bin")
-            with self.assertRaisesRegex(macapp.AppError, "--rom-delta .*no such file"):
-                macapp.make(d / "out", public=True, rom_delta=d / "missing.bin")
-            with self.assertRaisesRegex(macapp.AppError, "--rom-delta .*not this builder's ROM delta"):
-                macapp.make(d / "out", public=True, rom_delta=d / "wrong.bin")
-            self.assertFalse((d / "out").exists())
+    def test_no_delta_machinery(self):
+        """v0.4.0: no --rom-delta / --us-data, no delta flags: nothing game-derived is an input of the packages"""
+        import inspect
+        for fn in (macapp.make, bundle.make):
+            self.assertNotIn("rom_delta", inspect.signature(fn).parameters)
+            self.assertNotIn("us_data", inspect.signature(fn).parameters)
+        self.assertNotIn("delta", inspect.signature(bundle.private_left).parameters)
+        for name in ("read_delta", "make_delta", "delta_path", "have_delta"):
+            self.assertFalse(hasattr(romcheck, name), name)
+        for name in ("encrypted_ok", "us_ok", "us_refusal"):
+            self.assertFalse(hasattr(build, name), name)
         eng = (ROOT / "builder" / "macapp" / "Engine.swift").read_text(encoding="utf-8")
-        self.assertIn('flag(e["rom_delta"])', eng)          # the public selftest takes rom_delta.bin when bundle.json says so
+        self.assertNotIn("rom_delta", eng)
+        self.assertNotIn("us_data", eng)
 
     def test_real_pack(self):
         """the developer's own mod: the pack command's files are the private app's stations"""
@@ -990,9 +992,15 @@ class StationsPack(unittest.TestCase):
         self.assertIn("at3", export_public.DENY_EXT)
         self.assertIn("stations", export_public.DENY_DIRS)
         self.assertIn("stations-pack*", export_public.DENY_NAMES)
-        self.assertIn("rom_delta.bin", export_public.DENY_NAMES)         # the optional ROM delta of the packages
+        self.assertIn("rom_delta.bin", export_public.DENY_NAMES)         # the old ROM delta must never come back
+        self.assertIn("rom_delta_us.bin", export_public.DENY_NAMES)
+        self.assertNotIn("prep_recipe_us.json", export_public.DENY_NAMES)    # our own recipe file: published
         self.assertIn("delta-in", export_public.DENY_DIRS)
-        self.assertRegex((ROOT / ".gitignore").read_text(encoding="utf-8"), r"(?m)^delta-in/$")
+        self.assertIn("us-in", export_public.DENY_DIRS)
+        gi = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        for line in ("delta-in/", "us-in/", "rom_delta.bin", "rom_delta_us.bin"):
+            self.assertRegex(gi, r"(?m)^" + re.escape(line) + "$")
+        self.assertNotRegex(gi, r"(?m)^(builder/data/)?prep_recipe_us\.json$")
         allow = (ROOT / "builder" / "release_allowlist.txt").read_text(encoding="utf-8")
         self.assertNotRegex(allow, r"(?m)^!?[^#\n]*(\.at3|\.tar|stations/)")
         self.assertTrue(audio.MOD_PAGE.startswith("https://libertycity.net/files/gta-chinatown-wars/226884-"))
@@ -1224,7 +1232,8 @@ class PublicApp(unittest.TestCase):
             for word in ("rom_delta", "радио-мод", "Программу и всё", "radio mod", "the app or anything"):
                 self.assertNotIn(word, about)
             self.assertNotIn("GPL", about.replace("LGPL", ""))
-        self.assertIn("rom_delta", rows["about.priv.private"][1])
+        self.assertIn("third-party music", rows["about.priv.private"][1])
+        self.assertNotIn("rom_delta", rows["about.priv.private"][0] + rows["about.priv.private"][1])
         plist = (ROOT / "builder" / "macapp" / "Info.plist").read_text(encoding="utf-8")
         self.assertIn("<@PUBLIC@/>", plist)
         self.assertIn("<string>@COPYRIGHT@</string>", plist)
@@ -1241,33 +1250,31 @@ class PublicApp(unittest.TestCase):
         self.assertIn('FileRow(field: "mod"', box)                # the mod folder row, in the radio section
         self.assertIn("m.missingMusicTools", box)
 
-    def test_encrypted_dump_message(self):
-        """the public copy (bundle.json public, no rom_delta.bin) does not send the user to a 'full copy'"""
+    def test_encrypted_dump_is_taken(self):
+        """every copy takes an encrypted dump (rom.py builds the secure-area region itself, no extra file is read):
+        no 'decrypt it first' refusal is reachable, and the text shown names no conversion"""
         rom = ROOT / "game" / "rom" / "ctw.nds"
         from ctwbuild import rom as romcheck
-        if not rom.is_file() or not romcheck.DELTA.is_file():
-            self.skipTest("needs the ROM and builder/data/rom_delta.bin")
+        if not rom.is_file():
+            self.skipTest("needs the ROM")
         raw = romcheck.load_raw(rom)
-        so = romcheck.SECURE_OFF
         head = bytearray(raw[:romcheck.HEAD])
-        head[so:] = bytes(a ^ b for a, b in zip(head[so:], romcheck.read_delta()))
-        real, delta = build.resources, romcheck.DELTA
+        head[0x378:0x3A0] = bytes(range(1, 41))
+        head[romcheck.SECURE_OFF:] = bytes((i * 131 + 7) & 255 for i in range(romcheck.SECURE_LEN))
+        real = build.resources
         with tempfile.TemporaryDirectory() as d:
             enc = Path(d) / "enc.nds"
             enc.write_bytes(bytes(head) + raw[romcheck.HEAD:])
-            self.assertEqual(len(build.load_rom(enc)[1]), 1)      # with the delta: taken
-            romcheck.DELTA = Path(d) / "missing.bin"
             try:
-                self.assertFalse(build.encrypted_ok())
                 for info in ({"public": True}, {"public": False}, {}):       # {}: a checkout, no bundle.json
                     build.resources = lambda: dict(real(), bundle=info)
-                    with self.assertRaises(build.BuildError) as e:
-                        build.load_rom(enc)
-                    self.assertIn("GodMode9", str(e.exception))
-                    self.assertNotIn("полную копию", str(e.exception))
-                    self.assertNotIn("rom_delta", str(e.exception))
+                    got, _ = build.load_rom(enc)
+                    self.assertEqual(got, romcheck.normalise(raw)[0])
             finally:
-                build.resources, romcheck.DELTA = real, delta
+                build.resources = real
+            r = build.describe(build.Options(str(enc), d))["rom"]
+            self.assertTrue(r["ok"])
+            self.assertNotIn("зашифр", r["text"])
 
 
 @unittest.skipUnless(sys.platform == "darwin" and os.environ.get("CTW_APP_TOOLS") and os.environ.get("CTW_APP_PYTHON"),

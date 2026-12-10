@@ -5,7 +5,8 @@
                         ; z, w: depth z' = z * stereo.z + w * stereo.w
 .fvec view              ; DS viewport inside the DS screen: x' = x * view.x + w * view.z, y' = y * view.y + w * view.w
 .fvec fog               ; DS fog (render.c fog_frame): texcoord1 = (w * fog.x + fog.y, fog.z)
-.fvec knee              ; the fade of the pop-out limit near the camera: x = slope, y = the depth where it starts
+.fvec knee              ; the fade of the pop-out limit near the camera: x = slope, y = the depth where it starts,
+                        ; z = floor (tx2: a fraction of the full limit stereo.x, 0 = fade to nothing as before)
 .constf c0(0.5, 1.0, 0.0, 0.0)
 .out outPos position
 .out outUV texcoord0
@@ -39,15 +40,18 @@
     ; gets exactly the shift of its own depth - like the window decals and glow quads in front of it, which came
     ; off the walls by up to 35 pixels per eye (console report after test32: the lock camera at a wall).
     ; With wp = max(w, 0) (at or behind the eye: no shift, a straight line too):
-    ;   lowest = max(stereo.x * wp, min(knee.x * (wp - knee.y), 0))   0 up to knee.y, then a straight line down to
-    ;            the full limit stereo.x * w at 2 * knee.y (test29: a curve, stereo.x * w * min(1, w * params.w))
+    ;   lowest = max(stereo.x * wp, min(knee.x * (wp - knee.y), knee.z * wp))   0 up to knee.y, then a straight line
+    ;            down to the full limit stereo.x * w at 2 * knee.y (test29: a curve, stereo.x * w * min(1, w * params.w));
+    ;            tx2: with knee.z = 0 (the default) exactly as before; knee.z < 0 is a floor (the nearest things keep
+    ;            knee.z * w of pop-out instead of none)
     ;   d = min(max(w - params.z, lowest), stereo.y * wp)
     max r6.x, c0.z, pos.w
     add r2.x, -params.z, pos.w
     mul r4.x, stereo.x, r6.x
     add r5.x, -knee.y, r6.x
     mul r5.x, knee.x, r5.x
-    min r5.x, c0.z, r5.x
+    mul r7.x, knee.z, r6.x
+    min r5.x, r7.x, r5.x
     max r4.x, r4.x, r5.x
     max r2.x, r2.x, r4.x
     mul r4.x, stereo.y, r6.x

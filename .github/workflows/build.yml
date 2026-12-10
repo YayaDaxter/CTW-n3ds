@@ -2,8 +2,8 @@
 # docs/CI.md explains every job, how to fill the TODO values below and what this workflow cannot check.
 #
 # No ROM and no secrets here.  No game data either, unless the repository variables STATIONS_PACK_SHA256 (third-party
-# music) and ROM_DELTA_SHA256 (a 2 KB game-derived file) are set: then the jobs package and app-mac fetch those files from
-# this repository's own releases and put them into the packages (private repository only; see below and docs/CI.md).
+# music) is set: then the jobs package and app-mac fetch that file from this repository's own releases and put it into
+# the packages (private repository only; see below and docs/CI.md).
 # The builder turns the user's own .nds into a .cia on the user's computer, never here.
 name: build
 
@@ -82,13 +82,6 @@ env:
   # with this SHA-256 (Settings -> Secrets and variables -> Actions -> Variables -> STATIONS_PACK_SHA256).
   # THIRD-PARTY MUSIC: only while this repository is private.  Clear the variable before the repository is opened.
   STATIONS_PACK_SHA256: ${{ vars.STATIONS_PACK_SHA256 }}
-  # ---- the ROM delta (optional, OFF when the repository variable is empty; docs/CI.md, "The ROM delta"): rom_delta.bin,
-  # a game-derived 2 KB XOR patch that lets the packages take an encrypted .nds dump too.  It is never in the
-  # repository: the jobs fetch the asset rom_delta.bin of this repository's release tagged "rom-delta" and compare it
-  # with this SHA-256 (Settings -> Secrets and variables -> Actions -> Variables -> ROM_DELTA_SHA256).
-  # GAME-DERIVED DATA: allowed only while this repository is private.  To switch it off delete the variable and the
-  # release "rom-delta"; the packages then take decrypted dumps only.
-  ROM_DELTA_SHA256: ${{ vars.ROM_DELTA_SHA256 }}
   # ---- switches (a tag push has no inputs: ffmpeg on, strict hashes; the macOS jobs always run for a tag)
   WITH_FFMPEG: ${{ github.event_name != 'workflow_dispatch' || inputs.ffmpeg }}
   ALLOW_UNPINNED: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_unpinned }}
@@ -534,34 +527,11 @@ jobs:
           python3 -I builder/ctw.py stations-pack --check pack-in/stations-pack.tar
           echo "STATIONS_PACK=$PWD/pack-in/stations-pack.tar" >> "$GITHUB_ENV"
           echo "::notice::the packages of this run carry the stations pack (third-party music)"
-      - name: The ROM delta (only when the repository variable ROM_DELTA_SHA256 is set)
-        if: ${{ vars.ROM_DELTA_SHA256 != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}          # contents: read (the workflow's permission) reads a release of this repository
-          GH_REPO: ${{ github.repository }}
-        run: |
-          # game-derived 2 KB XOR patch (rom_delta.bin): allowed only while the repository is private
-          case "$ROM_DELTA_SHA256" in
-              *[!0-9a-f]*) echo "::error::ROM_DELTA_SHA256 must be 64 lower-case hex digits"; exit 1 ;;
-          esac
-          if [ "${#ROM_DELTA_SHA256}" != 64 ]; then
-              echo "::error::ROM_DELTA_SHA256 must be 64 lower-case hex digits"; exit 1
-          fi
-          mkdir -p delta-in
-          gh release download rom-delta --pattern rom_delta.bin --dir delta-in
-          got=$(shasum -a 256 delta-in/rom_delta.bin | cut -d' ' -f1)
-          if [ "$got" != "$ROM_DELTA_SHA256" ]; then
-              echo "::error::rom_delta.bin: SHA-256 $got, the repository variable says $ROM_DELTA_SHA256"; exit 1
-          fi
-          echo "ROM_DELTA=$PWD/delta-in/rom_delta.bin" >> "$GITHUB_ENV"
-          echo "::notice::the packages of this run carry the ROM delta (game-derived: they take encrypted dumps)"
       - name: Assemble the packages
         run: |
           # with the stations pack: files/stations, checked by bundle against the pack's index.json
           pack_opt=()
           if [ -n "${STATIONS_PACK:-}" ]; then pack_opt=(--stations-pack "$STATIONS_PACK"); fi
-          # with the ROM delta: files/data/rom_delta.bin (checked by bundle: rom.read_delta)
-          if [ -n "${ROM_DELTA:-}" ]; then pack_opt+=(--rom-delta "$ROM_DELTA"); fi
           case "$GITHUB_REF" in
               refs/tags/v*) ver=$GITHUB_REF_NAME ;;
               *) ver=dev-$(printf %s "$GITHUB_SHA" | cut -c1-7) ;;
@@ -626,34 +596,27 @@ jobs:
               else
                   pack_path="$out/no-such-folder"
               fi
-              # the ROM delta: exactly files/data/rom_delta.bin, only when it was asked for, and byte for byte the
-              # fetched file; in any other place (or without the variable) the find below reports it
-              delta_path="$out/no-such-file"
-              if [ -n "${ROM_DELTA:-}" ]; then
-                  delta_path="$out/files/data/rom_delta.bin"
-                  got=$(shasum -a 256 "$delta_path" | cut -d' ' -f1)
-                  if [ "$got" != "$ROM_DELTA_SHA256" ]; then
-                      echo "::error::files/data/rom_delta.bin of the $os package: SHA-256 $got, not the fetched file"; exit 1
-                  fi
-              fi
-              bad=$(find "$out" -path "$pack_path" -prune -o -path "$delta_path" -prune -o \( -type f \( -iname '*.nds' -o -iname '*.sav' \
+              bad=$(find "$out" -path "$pack_path" -prune -o \( -type f \( -iname '*.nds' -o -iname '*.sav' \
                   -o -iname '*.iso' -o -iname '*.cia' \
                   -o -iname '*.3dsx' -o -iname '*.bnr' -o -iname '*.ctwa' -o -iname '*.at3' -o -iname '*.wad' \
-                  -o -name 'rom_delta.bin' -o -name 'ctw_prep*' -o -name 'splash.bin' -o -name 'symbols.csv' \) \
+                  -o -name 'rom_delta.bin' -o -name 'rom_delta_us.bin' \
+                  -o -name 'ctw_prep*' -o -name 'splash.bin' -o -name 'symbols.csv' \) \
                   -o -name 'stations' -o -name 'mods' \) -print)
               if [ -n "$bad" ]; then echo "::error::private files in the $os package:"; echo "$bad"; exit 1; fi
-              python3 -I - "$out/files/data/bundle.json" "${STATIONS_PACK:+on}" "${ROM_DELTA:+on}" <<'EOF'
+              python3 -I - "$out/files/data/bundle.json" "${STATIONS_PACK:+on}" <<'EOF'
           import json, sys
           d = json.load(open(sys.argv[1], encoding="utf-8"))
           want = (True, list(range(36, 43))) if sys.argv[2] == "on" else (False, [])
-          delta = sys.argv[3] == "on"
           if (d.get("public") is not True or d.get("private") or (d.get("stations_pack"), d.get("stations")) != want
-                  or d.get("rom_delta") is not delta):
+                  or "rom_delta" in d or "us_data" in d):
               sys.exit(f"bundle.json: public {d.get('public')}, private {d.get('private')}, stations_pack "
-                       f"{d.get('stations_pack')}, stations {d.get('stations')}, rom_delta {d.get('rom_delta')}; "
-                       f"expected stations_pack, stations = {want}, rom_delta {delta}")
-          print(f"bundle.json: public, stations_pack {want[0]}, stations {want[1]}, rom_delta {delta}")
+                       f"{d.get('stations_pack')}, stations {d.get('stations')}; expected stations_pack, "
+                       f"stations = {want}, no delta keys")
+          print(f"bundle.json: public, stations_pack {want[0]}, stations {want[1]}")
           EOF
+              for f in prep_recipe.json prep_recipe_us.json; do
+                  if [ ! -s "$out/files/data/$f" ]; then echo "::error::files/data/$f is not in the $os package"; exit 1; fi
+              done
               bad=$(grep -r -I -l -E '/(Users|Volumes)/' --exclude-dir=bin --exclude-dir=python "$out" || true)
               if [ -n "$bad" ]; then echo "::error::a local path in the $os package:"; echo "$bad"; exit 1; fi
               if [ "$os" = win ]; then
@@ -755,21 +718,17 @@ jobs:
                   echo "::error::files/stations is in a package made without the stations pack"; exit 1
               fi
           fi
-          # the ROM delta is inside exactly when the repository variable asks for it
-          if [ -n "$ROM_DELTA_SHA256" ]; then
-              got=$("$PY" -I -X utf8 -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" \
-                  pkg/CTW-Builder/files/data/rom_delta.bin)
-              if [ "$got" != "$ROM_DELTA_SHA256" ]; then
-                  echo "::error::files/data/rom_delta.bin: SHA-256 $got, the repository variable says $ROM_DELTA_SHA256"; exit 1
-              fi
-          elif [ -e pkg/CTW-Builder/files/data/rom_delta.bin ]; then
-              echo "::error::files/data/rom_delta.bin is in a package made without the ROM delta"; exit 1
-          fi
-          "$PY" -I -X utf8 - pkg/CTW-Builder/files/data/bundle.json "${ROM_DELTA_SHA256:+on}" <<'EOF'
+          for f in prep_recipe.json prep_recipe_us.json; do
+              if [ ! -s "pkg/CTW-Builder/files/data/$f" ]; then echo "::error::files/data/$f is not in the package"; exit 1; fi
+          done
+          for f in rom_delta.bin rom_delta_us.bin; do
+              if [ -e "pkg/CTW-Builder/files/data/$f" ]; then echo "::error::files/data/$f is in the package"; exit 1; fi
+          done
+          "$PY" -I -X utf8 - pkg/CTW-Builder/files/data/bundle.json <<'EOF'
           import json, sys
           d = json.load(open(sys.argv[1], encoding="utf-8"))
-          if d.get("rom_delta") is not (sys.argv[2] == "on"):
-              sys.exit(f"bundle.json: rom_delta {d.get('rom_delta')}, the repository variable says {sys.argv[2] or 'off'}")
+          if "rom_delta" in d or "us_data" in d:
+              sys.exit("bundle.json still has a delta key")
           EOF
       - name: Builder self-check
         run: |
@@ -983,34 +942,12 @@ jobs:
           python3 -I builder/ctw.py stations-pack --check pack-in/stations-pack.tar
           echo "STATIONS_PACK=$PWD/pack-in/stations-pack.tar" >> "$GITHUB_ENV"
           echo "::notice::the packages of this run carry the stations pack (third-party music)"
-      - name: The ROM delta (only when the repository variable ROM_DELTA_SHA256 is set)
-        if: ${{ vars.ROM_DELTA_SHA256 != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}          # contents: read (the workflow's permission) reads a release of this repository
-          GH_REPO: ${{ github.repository }}
-        run: |
-          # game-derived 2 KB XOR patch (rom_delta.bin): allowed only while the repository is private
-          case "$ROM_DELTA_SHA256" in
-              *[!0-9a-f]*) echo "::error::ROM_DELTA_SHA256 must be 64 lower-case hex digits"; exit 1 ;;
-          esac
-          if [ "${#ROM_DELTA_SHA256}" != 64 ]; then
-              echo "::error::ROM_DELTA_SHA256 must be 64 lower-case hex digits"; exit 1
-          fi
-          mkdir -p delta-in
-          gh release download rom-delta --pattern rom_delta.bin --dir delta-in
-          got=$(shasum -a 256 delta-in/rom_delta.bin | cut -d' ' -f1)
-          if [ "$got" != "$ROM_DELTA_SHA256" ]; then
-              echo "::error::rom_delta.bin: SHA-256 $got, the repository variable says $ROM_DELTA_SHA256"; exit 1
-          fi
-          echo "ROM_DELTA=$PWD/delta-in/rom_delta.bin" >> "$GITHUB_ENV"
-          echo "::notice::the packages of this run carry the ROM delta (game-derived: they take encrypted dumps)"
       - name: Build CTW Builder.app and the .dmg
         run: |
           /usr/bin/swiftc --version
           pack_opt=()
           if [ -n "${STATIONS_PACK:-}" ]; then pack_opt=(--stations-pack "$STATIONS_PACK"); fi
-          if [ -n "${ROM_DELTA:-}" ]; then pack_opt+=(--rom-delta "$ROM_DELTA"); fi
-          # ctw.py app --public: tools and Python from the given folders only, no rom_delta.bin except the ROM delta
+          # ctw.py app --public: tools and Python from the given folders only, no delta file (none exists any more),
           # and no radio-mod audio except the stations pack when they were fetched above; it signs ad-hoc, verifies, runs the app's
           # --selftest and refuses a private file or a path of this runner
           python3 -I builder/ctw.py app stage --public --tools tools-in/mac/bin --python py/python \
@@ -1032,11 +969,6 @@ jobs:
               grep -q -F 'embedded stations [36, 37, 38, 39, 40, 41, 42] (stations pack)' selftest.txt
           else
               grep -q -F 'embedded stations [],' selftest.txt
-          fi
-          if [ -n "${ROM_DELTA:-}" ]; then
-              grep -q -F 'encrypted dumps taken' selftest.txt
-          else
-              grep -q -F 'encrypted dumps not taken' selftest.txt
           fi
           test "$(/usr/libexec/PlistBuddy -c 'Print :CTWBuilderPublic' "$app/Contents/Info.plist")" = true
           ls -l "$app/Contents/Helpers" "$app/Contents/Resources/licenses"
@@ -1061,35 +993,29 @@ jobs:
           else
               pack_path="$app/no-such-folder"
           fi
-          # the ROM delta: exactly engine/data/rom_delta.bin, only when it was asked for, byte for byte the fetched file
-          delta_path="$app/no-such-file"
-          if [ -n "${ROM_DELTA:-}" ]; then
-              delta_path="$app/Contents/Resources/engine/data/rom_delta.bin"
-              got=$(shasum -a 256 "$delta_path" | cut -d' ' -f1)
-              if [ "$got" != "$ROM_DELTA_SHA256" ]; then
-                  echo "::error::engine/data/rom_delta.bin of the app: SHA-256 $got, not the fetched file"; exit 1
-              fi
-          fi
-          bad=$(find "$app" -path "$pack_path" -prune -o -path "$delta_path" -prune -o \( -iname '*.nds' -o -iname '*.sav' -o -iname '*.iso' \
+          for f in prep_recipe.json prep_recipe_us.json; do
+              if [ ! -s "$app/Contents/Resources/engine/data/$f" ]; then echo "::error::engine/data/$f is not in the app"; exit 1; fi
+          done
+          bad=$(find "$app" -path "$pack_path" -prune -o \( -iname '*.nds' -o -iname '*.sav' -o -iname '*.iso' \
               -o -iname '*.cia' \
               -o -iname '*.3dsx' -o -iname '*.bnr' -o -iname '*.ctwa' -o -iname '*.at3' -o -iname '*.wad' \
-              -o -name 'rom_delta.bin' -o -name 'ctw_prep*' -o -name 'splash.bin' -o -name 'symbols.csv' \
+              -o -name 'rom_delta.bin' -o -name 'rom_delta_us.bin' \
+              -o -name 'ctw_prep*' -o -name 'splash.bin' -o -name 'symbols.csv' \
               -o -name 'stations' -o -name 'mods' \) -print)
           if [ -n "$bad" ]; then echo "::error::private files in the app:"; echo "$bad"; exit 1; fi
           bad=$(grep -r -I -l -E '/(Users|Volumes)/' --exclude-dir=Helpers --exclude-dir=python "$app" || true)
           if [ -n "$bad" ]; then echo "::error::a local path in the app:"; echo "$bad"; exit 1; fi
-          python3 -I - "$app/Contents/Resources/engine/data/bundle.json" "${STATIONS_PACK:+on}" "${ROM_DELTA:+on}" <<'EOF'
+          python3 -I - "$app/Contents/Resources/engine/data/bundle.json" "${STATIONS_PACK:+on}" <<'EOF'
           import json, sys
           d = json.load(open(sys.argv[1], encoding="utf-8"))
           want = (True, list(range(36, 43))) if sys.argv[2] == "on" else (False, [])
-          delta = sys.argv[3] == "on"
           if (d.get("public") is not True or d.get("private") or (d.get("stations_pack"), d.get("stations")) != want
-                  or d.get("rom_delta") is not delta):
+                  or "rom_delta" in d or "us_data" in d):
               sys.exit(f"bundle.json is not this public app's: public {d.get('public')}, private {d.get('private')}, "
-                       f"stations_pack {d.get('stations_pack')}, stations {d.get('stations')}, "
-                       f"rom_delta {d.get('rom_delta')}; expected {want}, rom_delta {delta}")
+                       f"stations_pack {d.get('stations_pack')}, stations {d.get('stations')}; expected {want}, "
+                       f"no delta keys")
           print(f"bundle.json: public, tools {sorted(d['tools'])}, python {d['python']['version']}, "
-                f"stations_pack {want[0]}, rom_delta {delta}")
+                f"stations_pack {want[0]}")
           EOF
       - name: Unit tests and the window server's self-test on the Python the app carries
         run: |
@@ -1152,10 +1078,6 @@ jobs:
           ls -l dist
           ls dist/*-win.zip dist/*-linux.tar.gz dist/*-mac.dmg
           pack_note=""
-          delta_note=""
-          if [ -n "$ROM_DELTA_SHA256" ]; then
-              delta_note=" These packages carry the ROM delta (2 KB made from game data) and take encrypted dumps: they are for this private repository only and must not be published."
-          fi
           if [ -n "$STATIONS_PACK_SHA256" ]; then
               pack_note=" These packages carry seven radio stations of a third-party fan mod (the stations pack): they are for this private repository only and must not be published."
           fi
@@ -1163,5 +1085,5 @@ jobs:
               gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
               gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "CTW Builder $GITHUB_REF_NAME" \
-                --notes "CTW Builder made by the build workflow: a .zip for Windows, a .tar.gz for Linux, a .dmg with the app for macOS (Apple Silicon). The game is not included: the builder needs your own .nds. The ffmpeg-*.tar.xz file is the source of the ffmpeg program inside the packages (LGPL).$pack_note$delta_note"
+                --notes "CTW Builder made by the build workflow: a .zip for Windows, a .tar.gz for Linux, a .dmg with the app for macOS (Apple Silicon). The game is not included: the builder needs your own .nds. The ffmpeg-*.tar.xz file is the source of the ffmpeg program inside the packages (LGPL).$pack_note"
           fi

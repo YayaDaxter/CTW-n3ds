@@ -9,14 +9,14 @@ body:
         Please read this first:
 
         - **Never attach or link** a ROM, a disc image, a `.cia` / `.3dsx`, `dspfirm.cdc`, `boot9.bin` or `movable.sed`.
-        - Only the Europe ROM (`YGXP`, revision 0) on a New Nintendo 3DS family console is supported.
+        - Only the Europe (`YGXP`) and USA (`YGXE`) ROMs, revision 0, on a New Nintendo 3DS family console are supported.
         - The most useful things are, in this order: `trace.txt` and `log.txt` of a **test build** from `sdmc:/3ds/ctw_logs/` (copy them **before** starting the game two more times), and a photo of both screens at the moment of the stop.
         - The port's own stop screen prints the last trace lines - a readable photo of it is worth a lot even without logs.
   - type: dropdown
     id: rom_verified
     attributes:
       label: ROM SHA-1 verified
-      description: Did the builder accept your ROM (`ctw.py rom FILE` prints "ROM ok"), i.e. Europe YGXP revision 0 with SHA-1 17f1d2cea0646efddf93ef3fbe470122347ab0b1 in decrypted form?
+      description: Did the builder accept your ROM (`ctw.py rom FILE` prints "ROM ok"), i.e. Europe YGXP or USA YGXE, revision 0, in its regular (encrypted) or a decrypted form?
       options:
         - "Yes"
         - "No"

@@ -130,6 +130,7 @@ def resources():
         "app": app,
         "elf": first(B / "data" / "ctw-port.elf", ROOT / "game" / "port3ds" / "ctw-port.elf"),
         "recipe": B / "data" / "prep_recipe.json",
+        "recipe_us": B / "data" / "prep_recipe_us.json",   # EXPERIMENT (private): the USA dump, YGXE
         "rsf": B / "data" / "ctw.rsf",
         "icons": B / "data" / "icons",
         "hot_seed": B / "data" / "romhot_seed.bin",        # ours to give: block heat only, no game bytes
@@ -142,6 +143,16 @@ def resources():
         "dspenc": first(*[d / exe("dspenc") for d in bins], ROOT / "tools" / "audio" / exe("dspenc")),
         "stations": B.parent / "stations" if app else B / "stations",
     }
+
+
+def recipe_for(res, rom):
+    """the prep recipe of the ROM's game code (the recipe checks the ROM against its own rom section again);
+    BuildError when this copy has none for it"""
+    key = "recipe_us" if bytes(rom[0x0C:0x10]) == b"YGXE" else "recipe"
+    if not Path(res[key]).is_file():
+        raise BuildError("В сборщике не хватает файла: {what}, ожидался здесь: {path}. Возьмите полную копию "
+                         "сборщика.", what=T("рецепт ({name})", name=Path(res[key]).name), path=res[key])
+    return res[key]
 
 
 def default_out(home=None):
@@ -206,40 +217,36 @@ def load_rom(path):
                          "GTA Chinatown Wars (Европа, YGXP).")
     h = nds.Header(raw)
     code = h.game_code
-    if code != romcheck.EXPECT["game_code"]:
+    dump = romcheck.dump_for(code)
+    if dump is None:
         if code[:3] == "YGX":
             region = {"E": T("американская (USA)"), "J": T("японская"), "P": T("европейская")}.get(
                 code[3:], T("другого региона"))
             raise BuildError("Это GTA Chinatown Wars, но версия {region}, код {code}. Сборщик работает только с "
-                             "европейской версией (код YGXP, ревизия 0). Нужен дамп именно европейского картриджа.",
-                             region=region, code=code)
+                             "европейской (код YGXP) и американской (код YGXE) версиями, ревизия 0. Нужен дамп "
+                             "картриджа одной из них.", region=region, code=code)
         if not code.isalnum():
             raise BuildError("Это не файл игры Nintendo DS. Нужен файл .nds с GTA Chinatown Wars (Европа, YGXP).")
         raise BuildError("Это другая игра (код {code}). Нужна GTA Chinatown Wars для Nintendo DS, европейская "
-                         "версия (код YGXP, ревизия 0).", code=code)
-    if h.revision != romcheck.EXPECT["revision"]:
+                         "(код YGXP) или американская (код YGXE) версия, ревизия 0.", code=code)
+    if h.revision != dump["revision"]:
+        if code == "YGXE":
+            raise BuildError("Это GTA Chinatown Wars (США), но ревизия {rev}. Сборщик работает только с "
+                             "ревизией 0 (Rev. 0).", rev=h.revision)
         raise BuildError("Это GTA Chinatown Wars (Европа), но ревизия {rev}. Сборщик работает только с "
                          "ревизией 0 (Rev. 0).", rev=h.revision)
-    was = romcheck.form(raw)
     try:
         rom, steps = romcheck.normalise(raw)
         romcheck.verify(rom)
     except romcheck.RomError as e:
-        if was == "encrypted" and not encrypted_ok():
-            # one text for every copy without rom_delta.bin (a release package, a checkout of the public
-            # repository): it names no file of the private copy and does not send the user for one
-            raise BuildError("Это «обычный» (зашифрованный) дамп игры, а сборщик принимает только расшифрованный "
-                             "файл .nds. Расшифрованный дамп с картриджа снимает GodMode9 на консоли 3DS; уже "
-                             "готовый файл можно расшифровать программой для ROM-файлов Nintendo DS.")
+        if code == "YGXE":
+            raise BuildError("Файл игры - нужная версия (YGXE, ревизия 0), но его содержимое отличается от "
+                             "оригинального картриджа: файл изменён, пропатчен (перевод, чит, трейнер) или "
+                             "повреждён. Нужен чистый дамп. Подробности: {e}", e=e)
         raise BuildError("Файл игры - нужная версия (YGXP, ревизия 0), но его содержимое отличается от оригинального "
                          "картриджа: файл изменён, пропатчен (перевод, чит, трейнер) или повреждён. Нужен чистый дамп. "
                          "Подробности: {e}", e=e)
     return rom, steps
-
-
-def encrypted_ok():
-    """an encrypted dump is taken too: rom_delta.bin is in this copy (a public one never has it)"""
-    return romcheck.DELTA.is_file()
 
 
 def check_iso(path, profile):
@@ -371,13 +378,13 @@ def describe(opts, profile=None):
     mfiles, embedded = mod_sources(opts, res)
     out = {"rom": None, "iso": None, "mod": None, "dsp": None, "stations": [], "base_bytes": 0,
            "embedded": bool(embedded), "embedded_stations": embedded_slots(res, profile),
-           "starter_save_available": starter_save_available(res), "encrypted_ok": encrypted_ok()}
+           "starter_save_available": starter_save_available(res)}
     if opts.nds:
         try:
             _rom, steps = load_rom(opts.nds)
+            us = bytes(_rom[0x0C:0x10]) == b"YGXE"
             out["rom"] = {"ok": True, "text": tr(
-                "Подходит: GTA Chinatown Wars, Европа (YGXP), ревизия 0. Файл в «обычном» (зашифрованном) виде - "
-                "сборщик сам приведёт его к нужному." if steps else
+                "Подходит: GTA Chinatown Wars, США (YGXE), ревизия 0." if us else
                 "Подходит: GTA Chinatown Wars, Европа (YGXP), ревизия 0.", lang)}
         except BuildError as e:
             out["rom"] = {"ok": False, "text": e.text(lang)}
@@ -656,8 +663,10 @@ def _run(opts, res, profile, tag, st, log, progress, step, cancelled):
 
     step(0.00, "Шаг 1 из 5. Проверяю файл игры...")
     rom, steps = load_rom(opts.nds)
-    say("  Игра подходит: GTA Chinatown Wars, Европа (YGXP), ревизия 0. Файл был в зашифрованном виде - "
-        "преобразован." if steps else "  Игра подходит: GTA Chinatown Wars, Европа (YGXP), ревизия 0.")
+    if rom[0x0C:0x10] == b"YGXE":
+        say("  Игра подходит: GTA Chinatown Wars, США (YGXE), ревизия 0.")
+    else:
+        say("  Игра подходит: GTA Chinatown Wars, Европа (YGXP), ревизия 0.")
     dsp = check_dsp(opts.dsp) if opts.dsp else None
     save = load_starter_save(res) if opts.starter_save else None       # asked for and not there: stop before the work
     img = check_iso(opts.iso, profile) if opts.iso else None
@@ -700,7 +709,7 @@ def _run(opts, res, profile, tag, st, log, progress, step, cancelled):
 
         step(0.03, "Шаг 2 из 5. Готовлю код игры для порта (из вашего файла игры)...")
         try:
-            prep = recipe.apply(recipe.load(res["recipe"]), rom)
+            prep = recipe.apply(recipe.load(recipe_for(res, rom)), rom)
         except recipe.RecipeError as e:
             raise BuildError("Не удалось подготовить код игры: {e}", e=e)
         (romfs / "ctw_prep.bin").write_bytes(prep)
@@ -779,7 +788,11 @@ def _run(opts, res, profile, tag, st, log, progress, step, cancelled):
         (romfs / "dspfirm.cdc").write_bytes(dsp)
     # our recorded heat map, always when the builder has a good one: the very first start then preloads the city
     # (romcache.c reads romfs:/romhot.bin only until the player's own map exists).  None or a wrong one: no error.
-    hot, hot_note = load_hot_seed(res)
+    if not romcheck.dump_for(bytes(rom[0x0C:0x10]).decode("ascii", "replace"))["hot_seed"]:
+        hot, hot_note = None, T("карта прогрева сделана для европейской версии, в этой версии игры она не нужна "
+                                "(игра начнёт свою)")
+    else:
+        hot, hot_note = load_hot_seed(res)
     if hot:
         (romfs / "romhot.bin").write_bytes(hot)
         say("  Карта прогрева вложена: первый запуск игры будет быстрее.")

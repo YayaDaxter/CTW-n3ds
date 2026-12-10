@@ -15,10 +15,9 @@ macapp.py) everything is at the top level as before, with ПРОЧТИ.txt:
     ENGINE/ctw.py, ctwbuild/, app/  the builder (ours)
     ENGINE/CTW Builder.bat       win with --launcher: the fallback launcher (a console, any installed Python)
     ENGINE/profiles/default.json stations, PSP music map (ours)
-    ENGINE/data/                 prep_recipe.json, ctw.rsf, icons/ (ours); ctw-port.elf (ours: the port's program,
+    ENGINE/data/                 prep_recipe.json, prep_recipe_us.json, ctw.rsf, icons/ (ours); ctw-port.elf (ours: the port's program,
                                  no game data); romhot_seed.bin (ours: the heat map every build carries);
                                  seed_save_100.sav (PRIVATE: a game save, for the "starter save" option);
-                                 rom_delta.bin (PRIVATE: game-derived, docs/RELEASE_CHECKLIST.md);
                                  bundle.json (tag, date, platform, public, hashes)
     ENGINE/bin/                  makerom, bannertool, ffmpeg, dspenc (with .exe for win) - third-party except
                                  dspenc (docs/BUILDER.md)
@@ -32,20 +31,16 @@ another platform needs --tools, or it is made without tools and says so (the use
 For win the launchers use the folder's own Python, files/python/ (the "embeddable" Python: pythonw.exe for the
 .exe, python.exe first for the .bat); bundle does not put it there - the release build (CI) or the user does.
 
-Without --public the folder is for the user's own computer.  It is NOT a public release: it holds rom_delta.bin,
-maybe the starter save, and a GPL ffmpeg build without its source offer (docs/BUILDER.md, "The release folder").
+Without --public the folder is for the user's own computer.  It is NOT a public release: it holds maybe the starter
+save, and a GPL ffmpeg build without its source offer (docs/BUILDER.md, "The release folder").
 
---public: a folder that may be given away.  It NEVER gets rom_delta.bin, seed_save_100.sav, the radio mod's audio
+--public: a folder that may be given away.  It NEVER gets seed_save_100.sav, the radio mod's audio
 or anything else from mods/ (PRIVATE_NAMES; make() checks the finished folder for them and for their file types
 and fails rather than leave one in) - with ONE exception, --stations-pack DIR_OR_TAR: the embedded stations pack
 (stationpack.py: the seven base mod stations a36..a42, whole by its own index.json) goes to ENGINE/stations,
 bundle.json then says "stations_pack": true and the slots, and the check accepts exactly that folder with exactly
 the listed files.  That music is third-party: the option is for packages given out while the repository is
 private; leave it out and the folder has no mod audio (win and linux only: the Mac product is the app).
-The other exception is --rom-delta FILE: the ROM delta (rom_delta.bin, 2 KB of XOR bytes made from the game's data,
-rom.py read_delta checks it) goes to ENGINE/data/rom_delta.bin, bundle.json says "rom_delta": true, and the check
-accepts exactly that one file at exactly that place - so the package takes an encrypted dump too.  It is game-derived:
-the option is for packages given out while the repository is private (win and linux only, like --stations-pack).
 A public folder never gets the working note BUILDER_RU.md (it names the developer's own files and test rounds,
 and describes the Mac app).  Its tool programs come from --tools ONLY: the project's own tools/ are
 never taken (they were made on the developer's computer for the developer: locally compiled programs with its
@@ -63,12 +58,12 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import exe, rom, stationpack
+from . import exe, stationpack
 
 B = Path(__file__).resolve().parents[1]
 ROOT = B.parent
 
-OURS = ["ctw.py", "profiles/default.json", "data/prep_recipe.json", "data/ctw.rsf"]
+OURS = ["ctw.py", "profiles/default.json", "data/prep_recipe.json", "data/prep_recipe_us.json", "data/ctw.rsf"]
 PLATFORMS = {                                              # --platform -> (launcher in builder/, os.name there)
     "mac": ("CTW Builder.command", "posix"),
     "win": ("CTW Builder.bat", "nt"),                      # the fallback; the launcher is WIN_EXE (--launcher)
@@ -77,7 +72,7 @@ PLATFORMS = {                                              # --platform -> (laun
 WIN_EXE = "CTW Builder.exe"                                # compiled from builder/launcher/ (not by bundle)
 ENGINE_DIR = "files"                                       # win, linux: the builder's folder under the top level
 # never in a --public folder, whatever put them there: game-derived data, a game save, third-party mod audio
-PRIVATE_NAMES = ("rom_delta.bin", "seed_save_100.sav", "stations", "mods")
+PRIVATE_NAMES = ("rom_delta.bin", "rom_delta_us.bin", "seed_save_100.sav", "stations", "mods")
 PRIVATE_SUFFIXES = (".sav", ".at3", ".nds", ".iso", ".cso", ".cia", ".3dsx", ".ctwa")
 # the build computer's own paths (home and volume folders); spelled in two halves so that this file is no hit
 LEAKS = tuple(a + b for a, b in ((b"/Us", b"ers/"), (b"/Vol", b"umes/"), (b"\\Us", b"ers\\")))
@@ -104,25 +99,24 @@ README_RU = """CTW Builder - сборщик порта GTA Chinatown Wars для
 Подробная инструкция - в файле BUILDER_RU.md.
 
 ЧТО НУЖНО ОТ ВАС
-- файл игры .nds: GTA Chinatown Wars для Nintendo DS, Европа (YGXP), ревизия 0 - обязательно;
+- файл игры .nds: GTA Chinatown Wars для Nintendo DS, Европа (YGXP) или США (YGXE), ревизия 0, «обычный» (зашифрованный) или расшифрованный дамп - любой подходит - обязательно;
 - образ PSP-версии .iso - по желанию (музыка лучшего качества и 6 станций PSP);
 - папка радио-мода - по желанию (станции GTA IV);
 - dspfirm.cdc с вашей консоли - по желанию (звуковая прошивка).
 Игры, образа и мода в этой папке нет и быть не должно: сборщик берёт их только из ваших файлов.
 
 ЧТО В ПАПКЕ
-Наше: ctw.py, ctwbuild/, app/, profiles/, data/prep_recipe.json, data/ctw.rsf, data/icons/, data/ctw-port.elf,
+Наше: ctw.py, ctwbuild/, app/, profiles/, data/prep_recipe.json, data/prep_recipe_us.json, data/ctw.rsf, data/icons/, data/ctw-port.elf,
 bin/dspenc.
 Не наше (чужие программы, лежат как есть):
 - bin/makerom - Project_CTR (3DSGuy), лицензия MIT;
 - bin/bannertool - Steveice10 (и его продолжатели), лицензия MIT;
 - bin/ffmpeg - FFmpeg, статическая сборка под лицензией GPL (x86_64, на Mac с Apple Silicon работает через
   Rosetta). Эту сборку нельзя раздавать дальше без исходного кода FFmpeg и текста GPL.
-Особый файл: data/rom_delta.bin - сделан из данных игры (2 КБ), нужен, чтобы принимать «обычный» дамп.
 Ещё два файла сборщика: data/romhot_seed.bin (карта прогрева, вкладывается в каждую сборку: первый запуск быстрее)
 и data/seed_save_100.sav (тестовое сохранение для галочки «Начать с тестового сохранения»; есть не в каждой копии).
 
-НЕ ВЫКЛАДЫВАТЬ В ИНТЕРНЕТ: эта папка - только для вашего Mac. В ней rom_delta.bin и чужой ffmpeg, а всё, что
+НЕ ВЫКЛАДЫВАТЬ В ИНТЕРНЕТ: эта папка - только для вашего Mac. В ней чужой ffmpeg, а всё, что
 сборщик делает (.cia, памятка .txt, work), сделано из вашей копии игры.
 """
 
@@ -163,7 +157,7 @@ README_OTHER_RU = """CTW Builder - сборщик порта GTA Chinatown Wars 
 Откроется окно с текстом (его не закрывайте) и страница сборщика в браузере.
 
 ЧТО НУЖНО
-- файл игры .nds: GTA Chinatown Wars для Nintendo DS, Европа (YGXP), ревизия 0 - обязательно;
+- файл игры .nds: GTA Chinatown Wars для Nintendo DS, Европа (YGXP) или США (YGXE), ревизия 0, «обычный» (зашифрованный) или расшифрованный дамп - любой подходит - обязательно;
 - образ PSP-версии .iso - по желанию (музыка лучшего качества и 6 станций PSP);
 - папка радио-мода - по желанию (станции GTA IV);
 - dspfirm.cdc с вашей консоли - по желанию (звуковая прошивка).
@@ -194,11 +188,10 @@ HOW TO START
 {start}
 
 WHAT IS NEEDED
-- the game file .nds: GTA Chinatown Wars for Nintendo DS, Europe (YGXP), revision 0 - required;
+- the game file .nds: GTA Chinatown Wars for Nintendo DS, Europe (YGXP) or USA (YGXE), revision 0, a "regular" (encrypted) or a decrypted dump - any of them works - required;
 - an image of the PSP version, .iso - optional (music of better quality and the 6 PSP stations);
 - a radio mod folder - optional ({mod_need});
 - dspfirm.cdc from your console - optional (sound firmware).
-{dump}
 {not_inside} Everything is done on this computer, nothing is sent to the internet.
 
 WHAT IS INSIDE
@@ -217,11 +210,10 @@ README_PKG_RU = """CTW Builder - сборщик порта GTA Chinatown Wars д
 {start}
 
 ЧТО НУЖНО
-- файл игры .nds: GTA Chinatown Wars для Nintendo DS, Европа (YGXP), ревизия 0 - обязательно;
+- файл игры .nds: GTA Chinatown Wars для Nintendo DS, Европа (YGXP) или США (YGXE), ревизия 0, «обычный» (зашифрованный) или расшифрованный дамп - любой подходит - обязательно;
 - образ PSP-версии .iso - по желанию (музыка лучшего качества и 6 станций PSP);
 - папка радио-мода - по желанию ({mod_need});
 - dspfirm.cdc с вашей консоли - по желанию (звуковая прошивка).
-{dump}
 {not_inside} Всё делается на этом компьютере, в интернет ничего не отправляется.
 
 ЧТО ВНУТРИ
@@ -307,13 +299,6 @@ PKG_MOD = {
                "Сторонняя музыка: в папке files{sep}stations лежат семь радиостанций фанатского радио-мода (станции "
                "GTA IV / EFLC), без изменений. Страница мода: " + stationpack.audio.MOD_PAGE + "\n")),
 }
-# the README's line about the forms of the dump the package takes: (without the ROM delta, with it), (English, Russian)
-PKG_DUMP = (("The game file must be a decrypted dump (.nds, or a .zip with it): a \"regular\" (encrypted) dump is not "
-             "taken by this package.",
-             "Файл игры должен быть расшифрованным дампом (.nds или .zip с ним): «обычный» (зашифрованный) дамп этот "
-             "пакет не принимает."),
-            ("The game file may be a \"regular\" (encrypted) or a decrypted dump (.nds, or a .zip with it).",
-             "Файл игры может быть «обычным» (зашифрованным) или расшифрованным дампом (.nds или .zip с ним)."))
 README_WIDTH = 100
 
 
@@ -326,10 +311,10 @@ def readme_name(platform):
     return "ПРОЧТИ.txt" if platform == "mac" else "README.txt"
 
 
-def package_readme(platform, kind, launcher, tag, made, public, absent, guide, pack=False, delta=False):
+def package_readme(platform, kind, launcher, tag, made, public, absent, guide, pack=False):
     """README.txt of a win / linux folder: English, a rule, Russian; lines of README_WIDTH at most.  kind:
     PKG_START's key; absent: the programs files/bin lacks; guide: the guide's file name in files/ or None; pack:
-    the stations pack is in files/stations; delta: files/data/rom_delta.bin is in a public package"""
+    the stations pack is in files/stations"""
     sep = "\\" if platform == "win" else "/"
     halves = []
     for i, text in enumerate((README_PKG_EN, README_PKG_RU)):
@@ -352,13 +337,12 @@ def package_readme(platform, kind, launcher, tag, made, public, absent, guide, p
             ffmpeg = ("FFmpeg builds have their own licence, LGPL or GPL; a GPL build may not be passed on without "
                       "its source code" if en else
                       "у сборок FFmpeg своя лицензия - LGPL или GPL; сборку GPL нельзя раздавать без её исходного кода")
-            private = ("\nDO NOT PUBLISH: this folder holds files/data/rom_delta.bin (made from game data) and maybe a "
-                       "test save.\n" if en else
-                       "\nНЕ ВЫКЛАДЫВАТЬ В ИНТЕРНЕТ: в этой папке есть files/data/rom_delta.bin (сделан из данных "
-                       "игры) и, возможно, тестовое сохранение.\n")
+            private = ("\nDO NOT PUBLISH: this folder may hold a test save and an ffmpeg build under the GPL.\n" if en else
+                       "\nНЕ ВЫКЛАДЫВАТЬ В ИНТЕРНЕТ: в этой папке может быть тестовое сохранение и сборка ffmpeg под "
+                       "лицензией GPL.\n")
         halves.append(text.format(
             tag=tag, made=made, start=PKG_START[kind][i], check=PKG_CHECK[platform][i], launcher=launcher, sep=sep,
-            ffmpeg=ffmpeg, tools=tools, private=private, dump=PKG_DUMP[bool(delta)][i],
+            ffmpeg=ffmpeg, tools=tools, private=private,
             **{k: v[bool(pack)][i].format(sep=sep) for k, v in PKG_MOD.items()},
             guide=("" if not guide else f"The full guide: files{sep}{guide}\n" if en else
                    f"Подробное руководство (на английском): files{sep}{guide}\n")))
@@ -374,13 +358,12 @@ def host_platform(name=None):
     return "mac" if name == "darwin" else "win" if name in ("win32", "cygwin") else "linux"
 
 
-def private_left(out, pack=None, delta=None):
+def private_left(out, pack=None):
     """the files and folders of the folder out a public one must not hold (PRIVATE_NAMES / PRIVATE_SUFFIXES),
     as sorted relative paths.  pack: the relative path of the embedded stations pack (stationpack.py) when one was
-    given - that folder and the files its index.json lists are then accepted there, and nowhere else.  delta: the
-    relative path of the ROM delta (--rom-delta) - that one file is accepted at that place, and nowhere else"""
+    given - that folder and the files its index.json lists are then accepted there, and nowhere else"""
     out = Path(out)
-    ok = {delta} if delta and (out / delta).is_file() and not (out / delta).is_symlink() else set()
+    ok = set()
     if pack and not (out / pack).is_symlink():
         ok |= {pack} | {f"{pack}/{n}" for n in stationpack.listed(out / pack)}
     return sorted(rel for p in out.rglob("*") for rel in [p.relative_to(out).as_posix()]
@@ -415,13 +398,11 @@ def not_free(p):
     return sorted(m.decode("ascii") for m in found)
 
 
-def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_exe=None, stations_pack=None,
-         rom_delta=None):
+def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_exe=None, stations_pack=None):
     """write the folder; returns lines to print.  platform: mac / win / linux (default: this system); public: a
     folder without anything private (the module's text); tools_dir: where that platform's tool programs are;
     launcher_exe (win only): the compiled "CTW Builder.exe" - without it the .bat is the top level's launcher;
-    stations_pack (public only): the embedded stations pack, a folder or a tar (stationpack.py) -> ENGINE/stations;
-    rom_delta (public only): a rom_delta.bin file (rom.read_delta checks it) -> ENGINE/data/rom_delta.bin"""
+    stations_pack (public only): the embedded stations pack, a folder or a tar (stationpack.py) -> ENGINE/stations"""
     platform = platform or host_platform()
     if platform not in PLATFORMS:
         raise BundleError(f"--platform {platform}: want one of {', '.join(PLATFORMS)}")
@@ -443,20 +424,8 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
         raise BundleError(f"--launcher {launcher_exe}: no such file")
     if stations_pack and not public:
         raise BundleError("--stations-pack is for --public only: a private folder takes the user's own mod folder")
-    if rom_delta and not public:
-        raise BundleError("--rom-delta is for --public only: a private folder takes data/rom_delta.bin of the project")
     eng = engine_dir(out, platform)                         # the builder's own folder
     index = []
-    if rom_delta:                                           # checked before anything is removed or written
-        if platform == "mac":
-            raise BundleError("--rom-delta goes with --platform win or linux: the Mac package is the app "
-                              "(ctw.py app --public --rom-delta)")
-        if not Path(rom_delta).expanduser().is_file():
-            raise BundleError(f"--rom-delta {rom_delta}: no such file")
-        try:
-            rom.read_delta(Path(rom_delta).expanduser())
-        except rom.RomError as e:
-            raise BundleError(f"--rom-delta {rom_delta}: {e}")
     if stations_pack:                                       # checked before anything is removed or written
         src = Path(stations_pack).expanduser().resolve()
         if platform == "mac":
@@ -503,6 +472,8 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
         shutil.copy2(B / f, eng / f)
     for d in ("ctwbuild", "app"):
         shutil.copytree(B / d, eng / d, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
+    if (B / "launcher" / "ctw_builder.ico").is_file():      # the window's icon: app/server.py serves /favicon.ico
+        shutil.copy2(B / "launcher" / "ctw_builder.ico", eng / "app" / "ctw_builder.ico")
     shutil.copytree(B / "data" / "icons", eng / "data" / "icons", ignore=shutil.ignore_patterns(".DS_Store"))
     kind = platform                                         # which "how to start" text (PKG_START)
     if launcher_exe:                                        # the program on top, the .bat as its fallback inside
@@ -519,17 +490,9 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
     if os_name == "posix":
         (out / launcher).chmod(0o755)
     shutil.copy2(elf, eng / "data" / "ctw-port.elf")
-    delta = B / "data" / "rom_delta.bin"
     private = []
     if public:
-        if rom_delta:
-            shutil.copyfile(Path(rom_delta).expanduser(), eng / "data" / "rom_delta.bin")
-            msg.append("data/rom_delta.bin: the ROM delta of --rom-delta (game-derived, 2 KB: only for packages "
-                       "given out while the repository is private) - the folder takes encrypted dumps too")
-        msg.append("public folder: data/seed_save_100.sav is left out, so is data/rom_delta.bin unless --rom-delta "
-                   "gives it - "
-                   + ("it takes encrypted and decrypted dumps" if rom_delta else "it takes decrypted dumps only")
-                   + " and has no 'starter save' option; mod audio: "
+        msg.append("public folder: data/seed_save_100.sav is left out - it has no 'starter save' option; mod audio: "
                    + ("the stations pack only (--stations-pack)" if index else "none"))
         hot = B / "data" / "romhot_seed.bin"                # ours to give (block heat only, no game bytes)
         if hot.is_file():
@@ -538,13 +501,7 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
         else:
             msg.append(f"data/{hot.name}: not here - without it: {SEEDS[hot.name][0]}")
     else:
-        if delta.is_file():
-            shutil.copy2(delta, eng / "data" / "rom_delta.bin")
-            msg.append("data/rom_delta.bin: copied (PRIVATE, game-derived: the folder must not be published)")
-        else:
-            msg.append("data/rom_delta.bin: not here - the folder will take decrypted dumps only (encrypted ones need "
-                       "the ROM delta)")
-        private = ["data/rom_delta.bin"] + copy_seeds(eng / "data", msg, "data")
+        private = copy_seeds(eng / "data", msg, "data")
     tools, absent = {}, []
     for name, (src, need) in TOOLS.items():
         p, dst = tool_source(name), eng / "bin" / exe(name, os_name)
@@ -584,12 +541,12 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
             "platform": platform, "public": bool(public),
             "elf_sha256": _sha256(eng / "data" / "ctw-port.elf"),
             "recipe_sha256": _sha256(eng / "data" / "prep_recipe.json"), "tools": tools,
-            "stations": [i["slot"] for i in index], "stations_pack": bool(index), "rom_delta": (eng / "data" / "rom_delta.bin").is_file(),
+            "stations": [i["slot"] for i in index], "stations_pack": bool(index),
             "private": private, "third_party": sorted(n for n in tools if n != "dspenc") + (["stations"] if index else [])}
     (eng / "data" / "bundle.json").write_bytes((json.dumps(info, indent=2) + "\n").encode("utf-8"))
     if platform != "mac":
         readme = package_readme(platform, kind, launcher, tag, info["made"], public, absent,
-                                "BUILDER_GUIDE.md" if guide else None, pack=bool(index), delta=info["rom_delta"])
+                                "BUILDER_GUIDE.md" if guide else None, pack=bool(index))
     elif not public:
         readme = README_RU.format(tag=tag, made=info["made"])
     else:
@@ -601,14 +558,13 @@ def make(out, tag=None, platform=None, public=False, tools_dir=None, launcher_ex
                    "системы - без makerom и bannertool сборка не работает, без ffmpeg и dspenc нет музыки PSP и мода.\n"
                    if absent else ""),
             private="" if public else
-            "\nНЕ ВЫКЛАДЫВАТЬ В ИНТЕРНЕТ: в этой папке есть data/rom_delta.bin (сделан из данных игры) и, возможно, "
-            "тестовое сохранение.\n")
+            "\nНЕ ВЫКЛАДЫВАТЬ В ИНТЕРНЕТ: в этой папке может быть тестовое сохранение и сборка ffmpeg под лицензией "
+            "GPL.\n")
     # win: CR LF, and a byte order mark so that every Notepad reads the Russian half as UTF-8
     (out / readme_name(platform)).write_bytes(readme.replace("\n", "\r\n").encode("utf-8-sig") if platform == "win"
                                               else readme.encode("utf-8"))
     if public:
-        left = private_left(out, pack=(eng / stationpack.DIR).relative_to(out).as_posix() if index else None,
-                            delta=(eng / "data" / "rom_delta.bin").relative_to(out).as_posix() if rom_delta else None)
+        left = private_left(out, pack=(eng / stationpack.DIR).relative_to(out).as_posix() if index else None)
         if left:                                            # cannot happen by the code above: a last line of defence
             shutil.rmtree(out)
             raise BundleError(f"a private file got into the public folder ({', '.join(left)}): nothing was written")

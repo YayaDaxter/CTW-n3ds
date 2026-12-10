@@ -25,6 +25,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 import zlib
 from pathlib import Path, PureWindowsPath
@@ -190,6 +191,26 @@ class Window(unittest.TestCase):
         self.assertEqual(w, home / "AppData" / "Roaming" / "CTW Builder" / "settings.json")
         self.assertEqual(server.SETTINGS, server.settings_path())
 
+    def test_favicon(self):
+        page = (B / "app" / "page.html").read_text(encoding="utf-8")
+        self.assertIn('<link rel="icon" href="/favicon.ico">', page)
+        httpd, url = server.serve()
+        base = url.rsplit("/", 2)[0]
+        try:
+            with server.LOCAL.open(base + "/favicon.ico", timeout=10) as r:
+                self.assertEqual((r.status, r.headers["Content-Type"]), (200, "image/x-icon"))
+                self.assertEqual(r.read(), (B / "launcher" / "ctw_builder.ico").read_bytes())
+            old = server.icon_path
+            server.icon_path = lambda: None                       # no file: 404, not a crash
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as c:
+                    server.LOCAL.open(base + "/favicon.ico", timeout=10)
+                self.assertEqual(c.exception.code, 404)
+            finally:
+                server.icon_path = old
+        finally:
+            httpd.shutdown()
+
     def test_pick_mac(self):
         cmd = server.pick_command("nds", "darwin", which_none)
         self.assertEqual(cmd[:3], ["/usr/bin/osascript", "-e", "tell me to activate"])
@@ -270,7 +291,8 @@ class Window(unittest.TestCase):
             self.assertIn(f'<input type="text" id="{f}"', page)
         self.assertNotIn("CTW Builder.command", page)                    # the launcher's name comes from init
         self.assertIn('id="rom-hint"', page)                             # which dumps are taken: from describe
-        self.assertIn("r.encrypted_ok === false", page)
+        self.assertNotIn("encrypted_ok", page)                           # one hint for every copy (v0.4.0)
+        self.assertNotIn("us_ok", page)
         self.assertNotIn("Подойдёт и «обычный»", page[:page.index("<script")])
 
     def test_mod_stations_in_the_window(self):
@@ -820,8 +842,10 @@ class Bundle(unittest.TestCase):
             for need in ("CTW Builder.bat", "ctw.py", "app/server.py", "app/page.html", "ctwbuild/build.py",
                          "ctwbuild/selfcheck.py", "profiles/default.json", "data/prep_recipe.json", "data/ctw.rsf",
                          "data/ctw-port.elf", "data/bundle.json", "bin/makerom.exe", "bin/bannertool.exe",
-                         "bin/ffmpeg.exe", "bin/dspenc.exe"):
+                         "bin/ffmpeg.exe", "bin/dspenc.exe", "app/ctw_builder.ico"):
                 self.assertIn(need, files)
+            self.assertEqual((out / "files" / "app" / "ctw_builder.ico").read_bytes(),
+                             (B / "launcher" / "ctw_builder.ico").read_bytes())
             self.assertEqual("BUILDER_GUIDE.md" in files, (ROOT / "public" / "docs" / "BUILDER_GUIDE.md").is_file()
                              or (ROOT / "docs" / "BUILDER_GUIDE.md").is_file())
             self.assertNotIn("CTW Builder.command", files)
@@ -966,63 +990,39 @@ class Bundle(unittest.TestCase):
             self.assertIn("the image and the mod are not in this package", readme)
             self.assertNotIn("Third-party music", readme)
 
-    @staticmethod
-    def fake_delta(path, fill=0x5A):
-        """a rom_delta.bin that rom.read_delta accepts (right header, a stand-in XOR body: no game bytes)"""
-        import struct
-        from ctwbuild import rom
-        Path(path).write_bytes(rom.DELTA_MAGIC + struct.pack("<2I", rom.SECURE_OFF, rom.SECURE_LEN)
-                               + bytes.fromhex(rom.EXPECT["sha1"]) + bytes([fill]) * rom.SECURE_LEN)
-        return Path(path)
-
-    def test_public_with_the_rom_delta(self):
-        """--rom-delta: files/data/rom_delta.bin in a win / linux folder to give away, bundle.json says so, the
-        leak check accepts that one file in that one place; without the option the file is not there and a stray
-        one is still flagged; a wrong file, a private folder and a mac folder are refused"""
+    def test_public_takes_both_dumps(self):
+        """v0.4.0: no delta file, no flags: a win / linux folder to give away carries both recipes (ours), bundle.json
+        has no rom_delta / us_data key, the README names both versions and both forms of the dump; a stray
+        rom_delta.bin (or its USA twin) in a public folder is still flagged"""
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            delta = self.fake_delta(d / "rom_delta.bin")
             tools = self.fake_tools(d, "posix")
             for platform in ("linux", "win"):
                 out = d / platform
-                msg = bundle.make(out, tag="t", platform=platform, public=True, tools_dir=tools, rom_delta=delta)
-                self.assertEqual((out / "files" / "data" / "rom_delta.bin").read_bytes(), delta.read_bytes())
-                info = json.loads((out / "files" / "data" / "bundle.json").read_text(encoding="utf-8"))
-                self.assertEqual((info["public"], info["private"], info["rom_delta"]), (True, [], True))
-                self.assertEqual(bundle.private_left(out, delta="files/data/rom_delta.bin"), [])
-                self.assertEqual(bundle.private_left(out), ["files/data/rom_delta.bin"])     # not named: refused
-                (out / "rom_delta.bin").write_bytes(b"x")                 # the right name in the wrong place
-                self.assertEqual(bundle.private_left(out, delta="files/data/rom_delta.bin"), ["rom_delta.bin"])
-                self.assertTrue(any("takes encrypted dumps too" in m for m in msg))
+                bundle.make(out, tag="t", platform=platform, public=True, tools_dir=tools)
+                data = out / "files" / "data"
+                for name in ("prep_recipe.json", "prep_recipe_us.json"):
+                    self.assertTrue((data / name).is_file(), name)
+                for name in ("rom_delta.bin", "rom_delta_us.bin"):
+                    self.assertFalse((data / name).exists(), name)
+                info = json.loads((data / "bundle.json").read_text(encoding="utf-8"))
+                self.assertEqual((info["public"], info["private"]), (True, []))
+                for gone in ("rom_delta", "us_data"):
+                    self.assertNotIn(gone, info)
+                self.assertEqual(bundle.private_left(out), [])
                 readme = (out / "README.txt").read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
                 self.check_readme(readme, "ctw-builder.sh" if platform == "linux" else "CTW Builder.bat")
-                self.assertIn("may be a \"regular\" (encrypted) or a decrypted dump", readme)
-                self.assertIn("может быть «обычным» (зашифрованным)", readme)
-                self.assertNotIn("is not taken by this package", readme)
-            self.assertTrue(bundle.PRIVATE_NAMES and "rom_delta.bin" in bundle.PRIVATE_NAMES)
-            # without the option: no file, bundle.json says false, the README says decrypted only
-            bundle.make(d / "plain", tag="t", platform="linux", public=True, tools_dir=tools)
-            self.assertFalse((d / "plain" / "files" / "data" / "rom_delta.bin").exists())
-            info = json.loads((d / "plain" / "files" / "data" / "bundle.json").read_text(encoding="utf-8"))
-            self.assertIs(info["rom_delta"], False)
-            readme = (d / "plain" / "README.txt").read_text(encoding="utf-8")
-            self.assertIn("must be a decrypted dump", readme)
-            self.assertIn("должен быть расшифрованным дампом", readme)
-            (d / "plain" / "files" / "data" / "rom_delta.bin").write_bytes(b"x")     # a stray one: flagged
-            self.assertEqual(bundle.private_left(d / "plain"), ["files/data/rom_delta.bin"])
-            # refused: a wrong file (nothing written), no such file, a private folder, a mac folder
-            (d / "wrong.bin").write_bytes(b"not a delta")
-            with self.assertRaisesRegex(bundle.BundleError, "not this builder's ROM delta"):
-                bundle.make(d / "bad", tag="t", platform="linux", public=True, tools_dir=tools,
-                            rom_delta=d / "wrong.bin")
-            self.assertFalse((d / "bad").exists())
-            with self.assertRaisesRegex(bundle.BundleError, "no such file"):
-                bundle.make(d / "none", tag="t", platform="linux", public=True, tools_dir=tools,
-                            rom_delta=d / "missing.bin")
-            with self.assertRaisesRegex(bundle.BundleError, "--rom-delta is for --public only"):
-                bundle.make(d / "priv", tag="t", platform="linux", tools_dir=tools, rom_delta=delta)
-            with self.assertRaisesRegex(bundle.BundleError, "win or linux"):
-                bundle.make(d / "mac", tag="t", platform="mac", public=True, tools_dir=tools, rom_delta=delta)
+                flat = " ".join(readme.split())                           # the README wraps its lines
+                self.assertIn("Europe (YGXP) or USA (YGXE), revision 0", flat)
+                self.assertIn("Европа (YGXP) или США (YGXE), ревизия 0", flat)
+                self.assertIn("a \"regular\" (encrypted) or a decrypted dump", flat)
+                self.assertIn("«обычный» (зашифрованный) или расшифрованный дамп", flat)
+                self.assertNotRegex(flat, r"(?i)decrypt(ed)? (it )?first|not taken|must be a decrypted")
+                for name in ("rom_delta.bin", "rom_delta_us.bin"):
+                    (out / "files" / "data" / name).write_bytes(b"x")     # a stray one: flagged
+                self.assertEqual(bundle.private_left(out), ["files/data/rom_delta.bin", "files/data/rom_delta_us.bin"])
+            self.assertTrue({"rom_delta.bin", "rom_delta_us.bin", "seed_save_100.sav"} <= set(bundle.PRIVATE_NAMES))
+            self.assertNotIn("prep_recipe_us.json", bundle.PRIVATE_NAMES)    # our own recipe, not game-derived
 
     def test_mac_stays(self):
         """the mac folder (the developer's fallback) is as before: everything at the top level, ПРОЧТИ.txt"""
@@ -1108,7 +1108,8 @@ class Bundle(unittest.TestCase):
                 bundle.make(Path(d) / "p", platform="amiga")
 
     def test_private_keeps_what_it_had(self):
-        """without --public the folder is as before: rom_delta.bin and the save go in when the project has them"""
+        """without --public the folder is as before: the save and the heat map go in when the project has them; no
+        delta file any more"""
         if not all((ROOT / src).is_file() for src, need in bundle.TOOLS.values() if need):
             self.skipTest("the project's own makerom / bannertool are not here")
         with tempfile.TemporaryDirectory() as d:
@@ -1118,11 +1119,12 @@ class Bundle(unittest.TestCase):
             self.assertTrue((out / launcher).is_file())
             eng = bundle.engine_dir(out, bundle.host_platform())
             files = tree(eng)
-            for name in ("rom_delta.bin", "seed_save_100.sav", "romhot_seed.bin"):
+            for name in ("seed_save_100.sav", "romhot_seed.bin"):
                 self.assertEqual(f"data/{name}" in files, (B / "data" / name).is_file(), name)
             info = json.loads((eng / "data" / "bundle.json").read_text(encoding="utf-8"))
             self.assertFalse(info["public"])
-            self.assertIn("data/rom_delta.bin", info["private"])
+            self.assertNotIn("rom_delta.bin", " ".join(files))
+            self.assertNotIn("data/rom_delta.bin", info["private"])
 
     def test_host_platform(self):
         self.assertEqual([bundle.host_platform(p) for p in ("darwin", "win32", "linux", "freebsd14")],

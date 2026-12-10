@@ -95,11 +95,9 @@ struct ContentView: View {
         Text(L.t("access.hint")).fixedSize(horizontal: false, vertical: true)
     }
 
-    /// which forms of the dump this app takes: the engine says whether rom_delta.bin is inside (env encrypted_ok)
+    /// which dumps this app takes: both versions, both forms (nothing has to be decrypted)
     var dumpNote: String {
-        let game = L.t("dump.game")
-        if !m.envLoaded { return game + L.t("dump.any") }
-        return game + L.t(m.encryptedOK ? "dump.both" : "dump.decrypted")
+        L.t("dump.game") + L.t("dump.any")
     }
 
     var stationsBox: some View {

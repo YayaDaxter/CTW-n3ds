@@ -2,8 +2,7 @@
 
     ctw.py rom ROM [OUT]                   identify and verify the ROM (EU YGXP rev 0, header CRC16, SHA-1; .nds,
                                            .zip, trimmed; decrypted or encrypted secure area: rom.py normalise);
-                                           OUT: write it in the form the port uses (full size, SHA-1 17f1d2ce...)
-    ctw.py rom-delta ENCRYPTED PLAIN OUT   dev only: builder/data/rom_delta.bin from the two forms of the dump
+                                           OUT: write it in the form the port uses (full size, the normalised dump, rom.py)
     ctw.py apply RECIPE ROM OUT [--same FILE]
                                            ROM + prep_recipe.json -> ctw_prep.bin; --same: fail unless OUT == FILE
                                            byte for byte (build.sh: the builder path gives mkimg.py's file)
@@ -59,22 +58,19 @@
                                            is made and by the release build's SHA-256.  The release build runs
                                            it on the folder inside a finished package
     ctw.py bundle OUT [--tag TAG] [--platform mac|win|linux] [--public] [--tools DIR] [--launcher FILE]
-                      [--stations-pack DIR_OR_TAR] [--rom-delta FILE]
+                      [--stations-pack DIR_OR_TAR]
                                            the release folder (ctwbuild/bundle.py): the builder, its window, our
                                            ELF, recipe, rsf, icons, the tools and the launcher of that platform
                                            (default: this system; tools of another platform from --tools DIR) in
                                            one folder that works when moved elsewhere (private: holds
-                                           rom_delta.bin; third-party tools inside, see docs/BUILDER.md).
-                                           --public: a folder to give away - never rom_delta.bin, the starter
+                                           third-party tools inside, see docs/BUILDER.md).
+                                           --public: a folder to give away - never the starter
                                            save, mod audio or the working note BUILDER_RU.md; tools from --tools
                                            only (never the project's own), a GPL ffmpeg is left out; this
                                            computer's paths inside it are reported.  --stations-pack (with
                                            --public, win / linux): the pack goes to files/stations after
                                            stations-pack --check's test - the one mod audio a public folder
-                                           may carry, only while the repository is private.  --rom-delta FILE
-                                           (with --public, win / linux): a rom_delta.bin (2 KB, game-derived, checked
-                                           by rom.read_delta) goes to files/data/rom_delta.bin, so the package takes
-                                           encrypted dumps too; only while the repository is private
+                                           may carry, only while the repository is private
     ctw.py selfcheck                       the builder's tools tried without a ROM (ctwbuild/selfcheck.py): makerom,
                                            bannertool, dspenc found (ffmpeg optional: is it there, does it decode
                                            ATRAC3+), an SMDH made, a tiny CIA made from our ELF and its exheader
@@ -91,12 +87,10 @@
                                            Applications folder).  The finished app is signed ad-hoc and its
                                            --selftest is run.  Needs macOS with the Command Line Tools,
                                            game/port3ds/ctw-port.elf and tools/ctr/makerom + bannertool.  Private
-                                           like the release folder (rom_delta.bin, GPL ffmpeg, the mod audio)
+                                           like the release folder (GPL ffmpeg, the mod audio)
     ctw.py app OUT --public --tools DIR --python DIR [--licenses DIR] [--tag TAG] [--zip] [--dmg]
-                   [--stations-pack DIR_OR_TAR] [--rom-delta FILE]
-                                           the Mac app to give away: no rom_delta.bin (unless --rom-delta FILE:
-                                           the 2 KB ROM delta -> engine/data/rom_delta.bin, the app then takes
-                                           encrypted dumps too), no starter save, no mod
+                   [--stations-pack DIR_OR_TAR]
+                                           the Mac app to give away: no starter save, no mod
                                            audio (--mod and --stations other than none are refused) except the
                                            stations pack of --stations-pack (-> Contents/Resources/stations); the
                                            four tools from --tools only (arm64, a GPL / nonfree / version3 ffmpeg
@@ -155,15 +149,10 @@ def main(argv):
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(romcheck.padded(rom))
             sha = hashlib.sha1(out.read_bytes()).hexdigest()
-            if sha != romcheck.EXPECT["sha1"]:
+            if sha != romcheck.DUMPS[info["game_code"]]["sha1"]:
                 print(f"FAILED: {out} was written with SHA-1 {sha}")
                 return 1
             print(f"  written {out} ({out.stat().st_size:,} bytes, SHA-1 ok): the ROM the port uses (private)")
-        return 0
-    if len(argv) == 4 and argv[0] == "rom-delta":
-        d = romcheck.make_delta(romcheck.load_raw(argv[1]), romcheck.load_raw(argv[2]))
-        Path(argv[3]).write_bytes(d)
-        print(f"ROM delta -> {argv[3]} ({len(d)} bytes; private: derived from the ROM)")
         return 0
     if len(argv) >= 4 and argv[0] == "apply":
         recipe = rcp.load(argv[1])
@@ -249,12 +238,11 @@ def main(argv):
         return api.main()
     if argv and argv[0] == "app":
         o, pos = opts(argv[1:], {"tag": "", "stations": "", "mod": "", "zip": None, "public": None, "tools": "",
-                                 "python": "", "licenses": "", "dmg": None, "stations-pack": "",
-                                 "rom-delta": ""})
+                                 "python": "", "licenses": "", "dmg": None, "stations-pack": ""})
         unknown = [a for a in pos if a.startswith("--")]
         if unknown:
             print(f"FAILED: app: unknown option {' '.join(unknown)} (known: --tag --stations --mod --zip --dmg "
-                  f"--public --tools --python --licenses --stations-pack --rom-delta)")
+                  f"--public --tools --python --licenses --stations-pack)")
             return 1
         if len(pos) != 1:
             print(f"FAILED: app: want one output folder, got {len(pos)} ({' '.join(pos) or 'none'})")
@@ -268,7 +256,7 @@ def main(argv):
                                     zip_it=o.get("zip", False), public=o.get("public", False),
                                     tools_dir=o.get("tools"), python_dir=o.get("python"),
                                     licenses_dir=o.get("licenses"), dmg=o.get("dmg", False),
-                                    stations_pack=o.get("stations-pack"), rom_delta=o.get("rom-delta")):
+                                    stations_pack=o.get("stations-pack")):
                 print(line)
         except macapp.AppError as e:
             print(f"FAILED: {e}")
@@ -276,14 +264,14 @@ def main(argv):
         return 0
     if argv and argv[0] == "bundle":
         o, pos = opts(argv[1:], {"tag": "", "platform": "", "tools": "", "public": None, "launcher": "",
-                                 "stations-pack": "", "rom-delta": ""})
+                                 "stations-pack": ""})
         if len(pos) == 1:
             from ctwbuild import bundle
             try:
                 for line in bundle.make(pos[0], tag=o.get("tag"), platform=o.get("platform"),
                                         public=o.get("public", False), tools_dir=o.get("tools"),
                                         launcher_exe=o.get("launcher"),
-                                        stations_pack=o.get("stations-pack"), rom_delta=o.get("rom-delta")):
+                                        stations_pack=o.get("stations-pack")):
                     print(line)
             except bundle.BundleError as e:
                 print(f"FAILED: {e}")

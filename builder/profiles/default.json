@@ -7,7 +7,7 @@
   "rom": {
     "game_code": "YGXP",
     "revision": 0,
-    "sha1": "17f1d2cea0646efddf93ef3fbe470122347ab0b1",
+    "sha1": "cf584ecb742c908abb0bd8ab9e653e909f65df9f",
     "size": 134217728,
     "accept": ["nds", "zip", "trimmed"]
   },
@@ -17,7 +17,7 @@
     "st_max": 1.5,
     "st_pop": 0.032,
     "wide": true,
-    "cstick_cam": false,
+    "cstick_cam": 3,
     "xradio": true
   },
 

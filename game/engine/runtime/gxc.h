@@ -30,8 +30,8 @@ typedef struct GxState {
 #define GX_LINE 2         /* port mode: drawn as lines (wireframe, or two identical corners) */
 
 #define GX_NFRAMES 4      /* one being built, one completed, one held by the renderer, one the GPU may still read */
-#define GX_ST_KNOTS 4     /* gx_set_stereo_cut */
-#define GX_ST_PAR 4
+#define GX_ST_KNOTS 5     /* gx_set_stereo_cut */
+#define GX_ST_PAR 5
 
 typedef struct GxFrame {
     GxVert verts[GX_MAX_TRIS * 3];  /* first: the port's GPU reads this array directly (16-byte aligned) */
