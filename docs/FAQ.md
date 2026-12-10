@@ -47,23 +47,40 @@ C-Stick camera is missing there as well. Reports are welcome.
 Luma3DS custom firmware is required. The minimum version has not been determined.
 
 **Which ROM?**
-Europe, game code `YGXP`, revision 0, 134,217,728 bytes, SHA-1 `17f1d2cea0646efddf93ef3fbe470122347ab0b1`
-(decrypted secure area). That is the only supported image; the builder checks the file and refuses any other
-region or revision.
+Two images, both revision 0 and 134,217,728 bytes: Europe, game code `YGXP`, and USA, game code `YGXE`. Each is
+taken in its usual encrypted form (the first 2 KB of the game's code, the "secure area", encrypted: SHA-1 beginning
+`7e57079e` for Europe, `e8bf0e3f` for USA) and in a decrypted form (Europe: SHA-1
+`17f1d2cea0646efddf93ef3fbe470122347ab0b1`); nothing has to be decrypted. The packages contain no game data and no
+file derived from the game. The builder checks the file and refuses any other region or revision.
+
+**Do I have to decrypt my dump? Why is that not needed?**
+No. The first 2 KB of the game's ARM9 code (the "secure area"; encrypted on a regular dump) are not used by the
+port, except for two tiny system-call wrappers (a few bytes each). The builder writes those two wrappers itself
+over that area and ignores whatever stands there in the dump, so the encrypted and the decrypted form give the
+same result and no file derived from the game is needed. A scan of the game's code and overlays found no other
+reference into that area, and the builds of both versions that were played on a console rest on it (see below);
+code of that area that the scan could not see would be a gap, but none has shown up. Of the four combinations of
+version and form only the decrypted European dump and the encrypted USA dump have been tried with a real file.
 
 **My dump has a different SHA-1.**
-Most likely it has an encrypted secure area (the common form; SHA-1 beginning `7e57079e`), is trimmed, or
-carries data in the unused header tail. The builder handles trimmed dumps and the header tail itself. The
-encrypted form must be decrypted first, unless the package was built with the optional ROM delta (the
-game-derived helper file that does it, not in the repository); without that file the builder takes the decrypted
-form only. See [BUILDER_GUIDE](BUILDER_GUIDE.md#the-rom-accepted-forms-and-refusals).
+Most likely it has an encrypted secure area (the common form; SHA-1 beginning `7e57079e` for Europe, `e8bf0e3f`
+for USA), is trimmed, or carries data in the unused header tail. The builder handles all three itself. A dump that
+is changed elsewhere (a translation, a cheat, a damaged file) is refused. See
+[BUILDER_GUIDE](BUILDER_GUIDE.md#the-rom-accepted-forms-and-refusals).
 
-**Why only that image? Will other regions or revisions be supported?**
+**Why only those images? Will other regions or revisions be supported?**
 The port does not contain the game; it runs the game's own code, and every place where the port hooks into that
-code or patches it is a fixed address found in this one image. Other regions and revisions (for example the USA
+code or patches it is a fixed address found in these images. Other regions and revisions (for example the Japanese
 release) have never been examined; their code sits at different addresses, so the builder refuses them rather
 than produce a build that would crash. Supporting another image is possible in principle, but its address
 tables and patches would have to be made anew. That has not been done.
+
+**How sure is the support of both versions?**
+It rests on the assumption described above (the port runs no other code from the first 2 KB of the game's code) and
+on the scan behind it. Builds of both versions made by the developer's own builder were installed and played on a
+New Nintendo 3DS XL on 2026-12-10 (a new game, more than five minutes each); earlier a USA build was played there
+too (2026-12-09), and port saves exported from it import into the European build and the other way round (both
+tried on the console). A v0.4.1 build was installed and played on a New Nintendo 3DS XL (2026-12-10).
 
 **Does it run in Citra / Azahar or other emulators?**
 Not as a way to play. A separate emulator build exists for development; the console build deliberately relies on
@@ -116,8 +133,8 @@ the DS version does not have.
 No audio of the game is included: the six PSP stations come from your PSP image. Further stations are those
 of a fan-made radio mod for the PSP version (stations of GTA IV and EFLC;
 [the mod's page](https://libertycity.net/files/gta-chinatown-wars/226884-radiostations-from-gta-4-eflc.html)), built
-from its `.at3` files. The mod is not in this repository. A package may include the mod's seven base stations;
-when it does not, or for the four long stations, point the builder at your own folder of the mod.
+from its `.at3` files. The mod is not in this repository; the stations are optional and come from a mod folder
+you supply.
 
 **How do I switch the extra stations off?**
 Port menu, page CAR, "Extra radio: off".
@@ -129,8 +146,8 @@ Inside the title's own save data, like a normal 3DS game. Not in a folder on the
 
 **How do I back it up or move it?**
 Port menu, page SAVE, "Export save to SD" writes `sdmc:/3ds/ctw_save/ctw.sav`. "Import save from SD" reads the
-same file, then the game stops and must be started again. (Export and Import have so far not been tried on a
-console; only in the emulator build.) Every row of the port menu is described in the
+same file, then the game stops and must be started again. (Both were used on a console: a save exported from one installed build
+was imported into another and loaded.) Every row of the port menu is described in the
 [README](../README.md#the-port-menu-zlzr).
 
 **I deleted the game and my save is gone.**
@@ -191,10 +208,9 @@ tab of the default browser when none of them is installed; in both cases the pag
 your own computer.
 
 **Where is the radio music? Why does the builder ask for a mod folder?**
-No music of the game is in the builder: it comes from your own DS dump and PSP image. A package may include
-the seven base stations of the fan-made GTA IV / EFLC radio mod; the window then shows them as built in. When
-it does not, or for the mod's four long stations, the builder needs your own folder of that mod. The window
-shows a link to the mod's page.
+No music of the game is in the builder: it comes from your own DS dump and PSP image. The stations of the
+fan-made GTA IV / EFLC radio mod are optional and come from a mod folder you supply. The window shows a link to
+the mod's page.
 
 **What does the PSP image change?**
 With a PSP image the sound of the game's own five stations, the ambience, the jingles and the character themes
@@ -202,21 +218,21 @@ is always taken from the PSP recordings (better quality). The six PSP-only stati
 after the game's five when they are ticked; they never replace them. Mod stations follow. See
 [BUILDER_GUIDE](BUILDER_GUIDE.md#music-and-radio-stations).
 
-**My dump is refused as "encrypted".**
-Packages built with the optional ROM delta take both forms; without it the decrypted dump only; see
-[BUILDER_GUIDE](BUILDER_GUIDE.md#the-rom-accepted-forms-and-refusals).
+**Is an "encrypted" dump refused?**
+No: since v0.4.0 both the encrypted and the decrypted form of the Europe and USA dumps are taken by every package
+(v0.2.x took only a decrypted European dump); see [BUILDER_GUIDE](BUILDER_GUIDE.md#the-rom-accepted-forms-and-refusals).
 
 **Which systems does the builder run on? How well is that tested?**
 Windows 10 / 11 (64-bit), Linux (x86_64, glibc 2.35 or newer, for example Ubuntu 22.04 and later) and macOS 12
 or newer (Apple Silicon only). The packages are made by the repository's GitHub Actions workflow, which is
-written to check them by itself; the release run for the tag `v0.2.0` (the first fully green run of this form) and the run for the tag `v0.2.1`
-(the first with the ROM delta steps) were fully green on 2026-12-09 (see [CI.md](CI.md)). What it checks - on Windows, Ubuntu 22.04 and Ubuntu latest: the builder's unit tests, the self-test of the
+written to check them by itself; the release run for the tag `v0.2.0` (the first fully green run of this form) was fully green on 2026-12-09
+(see [CI.md](CI.md)). What it checks - on Windows, Ubuntu 22.04 and Ubuntu latest: the builder's unit tests, the self-test of the
 window's local server, a self-check that runs every bundled tool, and a test that starts the launcher without
 a window and ends the builder again. On macOS (arm64): the app is built and signed, its self-test runs on the
 Python inside the app, and both are checked again from the mounted `.dmg`. The package form with
-`CTW Builder.exe`, the folder `files` and the macOS `.dmg` is new. By a person: a `.cia` made by the macOS app from
-the downloaded `.dmg` of v0.2.1 (PSP music and two extra stations) was installed on a New Nintendo 3DS XL and
-runs correctly. Nobody has started a downloaded Windows or Linux package by hand yet, and the window itself, the
+`CTW Builder.exe`, the folder `files` and the macOS `.dmg` is new. By a person: a `.cia` made by the Windows package of v0.2.2 (PSP music and two extra stations) was installed
+on a New Nintendo 3DS XL and runs correctly. A v0.4.1 build was installed and played on the same console
+(2026-12-10). Nobody has started a downloaded Linux package by hand yet, and the Linux window itself, the
 first-start prompts of Windows and macOS and a complete build with a real ROM are not covered by any automatic
 check.
 

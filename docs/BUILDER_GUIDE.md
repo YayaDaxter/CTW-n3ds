@@ -24,9 +24,9 @@ Everything the builder writes contains the game and is private.
 
 | Input | Required | Purpose |
 |---|---|---|
-| DS game dump `.nds` (Europe, `YGXP`, revision 0) | yes | The game. |
+| Your own DS game dump: Europe (`YGXP`) or USA (`YGXE`), revision 0, as `.nds` or inside a `.zip`; the regular encrypted form or a decrypted one | yes | The game. Nothing has to be decrypted first. |
 | PSP disc image `.iso` / `.cso` (USA, `ULUS10490`) | no | PSP-quality music and ambience for the game's own streams, plus six PSP-only radio stations (added, see [Music and radio stations](#music-and-radio-stations)). |
-| A folder of extra-station `.at3` files (a radio mod) | no | Further radio stations (see below). Never part of this repository; a package may include seven of them. |
+| A folder of extra-station `.at3` files (a radio mod) | no | Further radio stations (see below). Optional; never part of this repository or of a package. |
 | `dspfirm.cdc` | no | Your console's DSP firmware, packed into the `.cia` for consoles whose SD card lacks it. |
 
 Output: one self-contained `CTW-port-....cia` and a short text note with the same name (the note is always in
@@ -79,7 +79,7 @@ builder files (what has been tried is under [How far the packages are tested](#h
 
 ## Using the window
 
-1. choose your `.nds`;
+1. choose your DS game dump (`.nds`, or a `.zip` with one `.nds`; Europe or USA, encrypted or decrypted);
 2. optional: choose the PSP `.iso` / `.cso`, a radio mod folder, your `dspfirm.cdc`, and tick which extra
    stations to build;
 3. choose the kind of build (a normal one or a test version) and the output folder;
@@ -107,12 +107,10 @@ the stop button.
   there too, not on the developer's machine.
 - The form described in this guide - `CTW Builder.exe` and the folder `files` on Windows and Linux, the app
   in a `.dmg` on macOS - is new. The release run for the tag `v0.2.0` (2026-12-09) was the first fully green run
-  of this form on GitHub's servers; the run for the tag `v0.2.1` (the same day) was the first with the ROM delta
-  steps and was fully green too (the port's program, the tools, the Windows and Linux packages, the macOS app and
+  of this form on GitHub's servers (the port's program, the tools, the Windows and Linux packages, the macOS app and
   `.dmg`, the tests on Windows, Ubuntu latest and Ubuntu 22.04, the release; see [CI.md](CI.md)). By a person: a
-  `.cia` made by the macOS app from the downloaded `.dmg` of v0.2.1 (PSP music and two extra stations) was
-  installed on a New Nintendo 3DS XL and runs correctly. Nobody has yet started a downloaded Windows or Linux
-  package by hand.
+  `.cia` made by the Windows package of v0.2.2 (PSP music and two extra stations) was installed on a New
+  Nintendo 3DS XL and runs correctly. Nobody has yet started a downloaded Linux package by hand.
 - What the workflow checks by itself on Windows, Ubuntu 22.04 and Ubuntu latest: the builder's unit tests, the
   self-test of the window's local server, a self-check that runs every bundled tool, and a launcher test (the
   launcher is started without a window, the builder has to answer, a second start has to find the running
@@ -124,8 +122,11 @@ the stop button.
   double click, the SmartScreen, antivirus and macOS first-start prompts, closing the window during a real
   build, and a complete build with a real ROM.
 - A complete build with a real ROM, installed and run on a console, has been done with the developer's own macOS
-  build of the app and with the macOS app from the downloaded v0.2.1 `.dmg`; no `.cia` made by a Windows or Linux
-  package has been tried on a console.
+  build of the app and with the Windows package of v0.2.2; no `.cia` made by a Linux package has been tried on a console.
+  Builds of both versions (Europe and USA) made by the developer's own builder with the secure-area replacement
+  described in [The ROM](#the-rom-accepted-forms-and-refusals) were installed and played on a New Nintendo 3DS XL
+  (2026-12-10, a new game, more than five minutes each). A v0.4.1 build was installed and played on a New
+  Nintendo 3DS XL (2026-12-10).
 
 ## What is inside a package
 
@@ -142,7 +143,6 @@ Windows and Linux: the package folder holds the launcher, `README.txt` (English 
 | `makerom`, `bannertool` | `files/bin/` | Third-party; see [THIRD_PARTY.md](../THIRD_PARTY.md). |
 | `ffmpeg` | `files/bin/` | An LGPL build; only used for music (it decodes the `.at3` files). |
 | `dspenc` | `files/bin/` | This project's encoder; only used for music. |
-| Radio mod stations (only in a package that includes them) | `files/stations/` | Seven `.at3` files of the fan-made radio mod (slots 36-42) and `index.json`. Third-party music, unchanged; not game data. |
 | The recipe, the title description, station badges, the seed heat map, the audio profile | `files/data/`, `files/profiles/` | `prep_recipe.json`, `ctw.rsf`, `icons/`, `romhot_seed.bin`, `profiles/default.json`. No game data. |
 | Licence texts of the tools and of Python | `files/licenses/` | |
 | This guide | `files/BUILDER_GUIDE.md` | |
@@ -155,55 +155,46 @@ messages go to the file `builder.log` in that folder - attach it when reporting 
 The file can contain folder paths of your computer (with your user name) and the address of the builder's
 local page: look through it and replace the paths before posting it.
 
-A package holds no ROM, no save and no music of the game. Two things can be in it only while the repository is
-private: the ROM delta `files/data/rom_delta.bin` (2 KB, derived from the game) and the seven stations of the radio
-mod (third-party music); `files/data/bundle.json` says which are inside (`rom_delta`, `stations_pack`). In a checkout of the repository the same
+A package holds no ROM, no save and no music of the game, and no file derived from the game. The package carries both prep recipes
+(`prep_recipe.json` for Europe, `prep_recipe_us.json` for USA): the project's own files, with references to the
+game image instead of its bytes. In a checkout of the repository the same
 builder lives in `builder/` and looks for the port's program and the tools in the places
 [BUILDING.md](../BUILDING.md) names. If a required file is missing the builder says which one and where it
 expected it.
 
 ## The ROM: accepted forms and refusals
 
-The port supports exactly one image: Europe, game code `YGXP`, revision 0, 134,217,728 bytes, SHA-1
-`17f1d2cea0646efddf93ef3fbe470122347ab0b1` with a decrypted secure area.
+The port supports two images, both revision 0 and 134,217,728 bytes, and every package takes both:
+
+- **Europe**, game code `YGXP`: decrypted secure area (SHA-1 `17f1d2cea0646efddf93ef3fbe470122347ab0b1`) or the usual
+  encrypted form (SHA-1 beginning `7e57079e`);
+- **USA**, game code `YGXE`: the usual encrypted form (SHA-1 beginning `e8bf0e3f`) or a decrypted one.
 
 Accepted as input:
 
-- that image as a `.nds` file;
+- either image as a `.nds` file;
 - a `.zip` that contains exactly one `.nds`;
 - a trimmed dump (cut after the used area; the builder pads it with `0xFF` again before hashing);
-- a decrypted dump whose unused header tail still carries cartridge test data (the builder clears the tail);
-- **only with the helper file** `data/rom_delta.bin` (the ROM delta): the same dump with an *encrypted* secure
-  area, which is the form most dumping tools produce (its SHA-1 begins with `7e57079e`). Packages built with the
-  optional ROM delta take both forms; packages built without it take the decrypted dump only. The window of a
-  package says which of the two it is.
+- a dump whose unused header tail still carries cartridge test data (the builder clears the tail);
+- a dump with an encrypted or a decrypted secure area - nothing has to be decrypted.
 
-About that helper file: the first 2 KB of the game's code are stored encrypted on the cartridge. The builder has
-no DS key and no decryption code. The helper file is the byte-wise difference between the encrypted and the
-decrypted 2 KB of this one game - useless without the ROM, but derived from the game, so it is **not published
-in this repository**; it can be put into the packages only while the repository is private (see
-[CI.md](CI.md)). Without it:
-
-- the build stops with a message that says: this is the usual (encrypted) dump, and the builder takes a
-  decrypted `.nds` only; GodMode9 on a 3DS console writes a decrypted dump of the cartridge, and an existing
-  file can be decrypted with a program for Nintendo DS ROM files;
-- `ctw.py rom FILE` fails with "this dump has an encrypted secure area and could not be converted:
-  builder/data/rom_delta.bin is missing".
-
-What to do: dump the cartridge in decrypted form, or decrypt the secure area of an existing dump with an NDS ROM
-utility that offers this, and give the builder the result. A decrypted dump has the bytes
-`FF DE FF E7 FF DE FF E7` at file offset `0x4000`. The builder then checks the SHA-1 as always. (Neither route
-has been tried by the project with any particular third-party tool; if a correctly decrypted dump of the right
-cartridge is refused, please open an issue with the SHA-1 the builder printed - never with the file.)
+About the secure area: the first 2 KB of the game's ARM9 code are stored encrypted on the cartridge and in most
+dumps. The port does not use them, except for two tiny system-call wrappers that the builder writes itself; it
+replaces those 2 KB with its own bytes whatever the dump holds there, and then compares the SHA-1 of the whole
+image with the expected one. So no key, no decryption and no helper file derived from the game are needed (see
+[HOW_IT_WORKS.md](HOW_IT_WORKS.md)). The window of a package says which dumps it takes (all of the above). With a
+real file only two combinations have been tried: the decrypted European dump and the encrypted USA dump; the
+encrypted European and the decrypted USA form are covered by unit tests with stand-in bytes. If a dump of the right
+cartridge is refused, please open an issue with the SHA-1 the builder printed - never with the file.
 
 Refused, each with its own message: a file that is not a DS ROM; another game; this game from another region
-(USA, Japan) or another revision; a dump whose header checksum is wrong; a cut-off dump; a file longer than the
+(Japan) or another revision; a dump whose header checksum is wrong; a cut-off dump; a file longer than the
 original; and the right version whose content differs from the original cartridge (translated, patched,
 trained or damaged).
 
-Why only this one image: the port does not contain the game; it runs the game's own code, and every place
-where the port hooks into that code or patches it is a fixed address found in this image. Other regions and
-revisions (for example the USA release) have never been examined; their code sits at different addresses, so
+Why only these images: the port does not contain the game; it runs the game's own code, and every place
+where the port hooks into that code or patches it is a fixed address found in these images. Other regions and
+revisions (for example the Japanese release) have never been examined; their code sits at different addresses, so
 the builder refuses them rather than produce a build that would crash. Supporting another image is possible in
 principle, but its address tables and patches would have to be made anew - that has not been done.
 
@@ -247,7 +238,7 @@ Exit code 0 means success; 1 means a check failed and the message says which.
 ## Music and radio stations
 
 No music of the game is in the builder or in any package: it comes from your own files. Music is added in
-three levels (a package may already carry seven stations of the third level, see there):
+three levels:
 
 1. **ROM only.** No music files in the build; the DS game's own streams play through the port's sound driver.
    Five stations. `.cia` about 131 MB.
@@ -264,9 +255,8 @@ three levels (a package may already carry seven stations of the third level, see
    gives each one the station name, badge and slot the profile (`builder/profiles/default.json`) fixes for it,
    whatever the file contains. Other `.at3` files in the folder are ignored. The names follow one particular
    third-party radio mod for the PSP version, which carries radio stations of GTA IV. That mod and its music
-   are **not part of this repository**. A package may include the mod's seven base stations (slots 36-42);
-   when it does not, or for the four long stations (slots 43-46), point the builder at your own folder of the
-   mod ([the mod's page](https://libertycity.net/files/gta-chinatown-wars/226884-radiostations-from-gta-4-eflc.html)).
+   are **not part of this repository**. The mod folder is optional and comes from you: point the builder at your
+   own folder of the mod ([the mod's page](https://libertycity.net/files/gta-chinatown-wars/226884-radiostations-from-gta-4-eflc.html)).
    A PSP image is not required for these.
 
    | Slot | File name | Station name shown | Built |
@@ -285,13 +275,6 @@ three levels (a package may already carry seven stations of the third level, see
 
    The last four are very long (2.4 to 5.4 hours each) and are therefore off unless chosen. Both windows show a
    link to the mod's page next to these stations.
-
-   A package that includes the seven base stations carries the files of slots 36-42 in `files/stations` (in
-   the macOS app: `Contents/Resources/stations`), and its `bundle.json` says `"stations_pack": true`; how such
-   a package is made is in [CI.md](CI.md#the-stations-pack-optional-third-party-music). The window then shows
-   these seven as "built into the program" ("встроена в программу"; the macOS app: "built into the app") and
-   ticks them without a mod folder; a mod folder is still taken for the other four, and a file in it replaces
-   the built-in one of the same name.
 
    Upper and lower case in the file names do not matter. `ctw.py stations --mod FOLDER` shows which of them
    were found. The files are decoded with `ffmpeg` and stored at 22,050 Hz mono.
@@ -371,12 +354,9 @@ is under [Getting and starting the builder](#macos).
 | `makerom`, `bannertool`, `ffmpeg`, `dspenc` | `Helpers/` | As in the other packages; `ffmpeg` is the LGPL build. |
 | Licence texts of the tools and of Python | `Resources/licenses/` | |
 
-- The app holds no ROM, no save and no music of the game. It may include the seven base stations of the radio
-  mod (third-party music, then in `Resources/stations`) and the ROM delta (`Resources/engine/data/rom_delta.bin`,
-  2 KB derived from the game); both only while the repository is private. The radio mod folder is asked for in the section
-  "3. Radio stations" ("3. Радиостанции").
-- Like the other release packages it accepts the decrypted dump only, unless it was built with the optional ROM
-  delta (`rom_delta` in its `bundle.json`): then it takes the encrypted form too.
+- The app holds no ROM, no save, no music of the game and no file derived from the game. The radio mod folder
+  (optional) is asked for in the section "3. Radio stations" ("3. Радиостанции").
+- Like the other release packages it takes the Europe and the USA dump, each in its encrypted or decrypted form.
 - The app is signed ad hoc (without an Apple developer identity) and is not notarised; that is why macOS asks
   at the first start.
 - The window's texts are Russian or English, with the RU | EN switch at the top right. macOS's own menu items
@@ -393,8 +373,7 @@ fixed places on the developer's machine; that variant is not distributed.
 
 | Message / symptom | Meaning |
 |---|---|
-| "encrypted" dump refused | See [The ROM](#the-rom-accepted-forms-and-refusals): decrypt the secure area first. |
-| Wrong region or revision | Only Europe `YGXP` revision 0 is supported; see [The ROM](#the-rom-accepted-forms-and-refusals) for the reason. |
+| Wrong region or revision | Only Europe `YGXP` revision 0 and USA `YGXE` revision 0 are supported; see [The ROM](#the-rom-accepted-forms-and-refusals) for the reason. |
 | "content differs from the original cartridge" | The dump is patched, translated or damaged. Use a clean dump. |
 | The window does not open, or closes at once | Windows / Linux: unpack the whole archive first and start the launcher from the unpacked folder. Linux: `python3` 3.9 or newer must be installed. Windows: try `files\CTW Builder.bat`, which shows the builder's messages in a console; with `CTW Builder.exe` they are in `builder.log` (see [What is inside a package](#what-is-inside-a-package)); the file can contain folder paths with your user name - replace them before posting it. |
 | Windows: "Windows protected your PC" | SmartScreen, because `CTW Builder.exe` is not signed: **More info**, then **Run anyway**. |

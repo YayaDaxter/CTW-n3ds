@@ -52,12 +52,11 @@ nothing from it is stored in the repository.
 ## Not third-party software, and not in the repository
 
 - The game (ROM), the PSP disc image and any audio converted from them.
-- The radio mod: not in this repository. A package may include seven of its stations, unchanged (third-party
-  music, only while the repository is private; see
-  [docs/BUILDER_GUIDE.md](docs/BUILDER_GUIDE.md#music-and-radio-stations) and [docs/CI.md](docs/CI.md)).
+- The radio mod: not in this repository (third-party music; optional, taken by the builder from a mod folder the
+  user supplies; see [docs/BUILDER_GUIDE.md](docs/BUILDER_GUIDE.md#music-and-radio-stations)).
 - `dspfirm.cdc` (Nintendo's DSP firmware; your own dump).
 - `boot9.bin`, `movable.sed` (console-specific keys used by custom-install).
-- The game-derived helper `rom_delta.bin` (not in this repository; a package may include it, 2 KB, only while the repository is private; see [docs/CI.md](docs/CI.md)) and the game's symbol map.
+- The game's symbol map (game-derived; not in this repository).
 
 ## Trademarks
 

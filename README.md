@@ -134,7 +134,7 @@ with details is in [docs/FEATURES.md](docs/FEATURES.md).
 |---|---|---|
 | Console | **New Nintendo 3DS XL** | Developed for and tested on a New Nintendo 3DS XL only. New Nintendo 3DS and New Nintendo 2DS XL: same hardware class, expected to work, not tested. Old 3DS / 2DS: not tested and not expected to be playable. See [Which console](#which-console). |
 | Custom firmware | **Luma3DS** | Needed to install an unsigned `.cia`, and the port uses services Luma3DS provides (see [HOW_IT_WORKS](docs/HOW_IT_WORKS.md#what-it-needs-from-luma3ds)). |
-| Game | **Your own dump of the DS game, Europe, game code `YGXP`, revision 0** | 134,217,728 bytes. The only supported image; the builder refuses any other. See [Which ROM, and why only this one](#which-rom-and-why-only-this-one) and step 1 below. |
+| Game | **Your own dump of the DS game: Europe (game code `YGXP`) or USA (`YGXE`), revision 0**, a regular (encrypted) or a decrypted dump - any of them works | 134,217,728 bytes. The builder refuses any other image. See [Which ROM, and why only these](#which-rom-and-why-only-these) and step 1 below. |
 | Optional: PSP disc image | Your own dump of the PSP version, USA, `ULUS10490` (`.iso` or `.cso`) | Only for the PSP music and the six PSP-only stations. |
 | Optional: `dspfirm.cdc` | The DSP firmware dumped from your own console | Needed for sound if it is not already on your SD card. See [Sound](#sound-and-dspfirmcdc). |
 | Computer | Windows 10 / 11 (64-bit), Linux (x86_64) or macOS (Apple Silicon) | The builder is packaged for each of them (macOS: an app in a `.dmg`); see step 2 for what exists so far. |
@@ -153,15 +153,21 @@ The port was developed for and tested on a **New Nintendo 3DS XL** only. No othe
   tried it. ZL and ZR, the buttons that open the port menu, do not exist on an old 3DS (the other combination,
   L + R + START + SELECT, does), and the C-Stick camera is missing there too. Reports are welcome.
 
-### Which ROM, and why only this one
+### Which ROM, and why only these
 
-Supported is exactly one image: Europe, game code `YGXP`, revision 0 (size and SHA-1 in step 1 below).
+Supported are two images, both revision 0: Europe, game code `YGXP`, and USA, game code `YGXE`. Every package takes
+both, each in its regular (encrypted) form as most dumping tools write it, and in a decrypted form; nothing has to
+be decrypted first. The packages contain no game data and no file derived from the game (see
+[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)). (v0.2.x took only a decrypted European dump.)
 
 The port does not contain the game. It runs the game's own code, and every place where the port hooks into that
-code or patches it is a fixed address found in this one image. Other regions and revisions (for example the USA
+code or patches it is a fixed address found in these images. Other regions and revisions (for example the Japanese
 release) have never been examined; their code sits at different addresses. So the builder checks the image and
-refuses anything else, rather than produce a build that would crash. Supporting another image is possible in
-principle, but its address tables and patches would have to be made anew - that has not been done.
+refuses anything else, rather than produce a build that would crash. The first 2 KB of the game's code (the
+"secure area") are not used by the port, except for two tiny system-call wrappers that the builder writes itself,
+so the encrypted form needs no decryption; that rests on a scan of the game's code and on play tests of both
+versions, see [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). Supporting another image is possible in principle, but its address tables and patches
+would have to be made anew - that has not been done.
 
 ---
 
@@ -169,12 +175,14 @@ principle, but its address tables and patches would have to be made anew - that 
 
 ### 1. Verify your ROM
 
-The builder accepts exactly one game image: **Europe, `YGXP`, revision 0, 134,217,728 bytes**, whose SHA-1 in the
-form the port uses (decrypted secure area) is
+The builder accepts two game images, both revision 0, 134,217,728 bytes: **Europe, `YGXP`**, and **USA, `YGXE`**.
+Known SHA-1 values of dumps as they are usually written:
 
-```
-17f1d2cea0646efddf93ef3fbe470122347ab0b1
-```
+| Dump | SHA-1 |
+|---|---|
+| Europe, decrypted secure area | `17f1d2cea0646efddf93ef3fbe470122347ab0b1` |
+| Europe, regular (encrypted) | begins with `7e57079e` |
+| USA, regular (encrypted) | begins with `e8bf0e3f` |
 
 Compute the SHA-1 of your file:
 
@@ -187,20 +195,17 @@ Compute the SHA-1 of your file:
 Things to know before you worry about a mismatch:
 
 - **Encrypted and decrypted dumps are the same cartridge.** Most dumping tools write the first 2 KB of the game's
-  code (the "secure area") in the cartridge's encrypted form. Such a dump has a different SHA-1 (it begins with
-  `7e57079e`). The port needs the decrypted form.
-- **Packages built with the optional ROM delta take both forms; without it, the decrypted dump only.**
-  Converting an encrypted dump needs a small helper file (the ROM delta, 2 KB) that is derived from the game and is
-  therefore not shipped in this repository. Only packages made by a workflow that was given the file (possible
-  only while the repository is private, see [docs/CI.md](docs/CI.md)) carry it. Every other package refuses an
-  encrypted dump with a message that says the dump is the usual encrypted kind and that the builder
-  takes a decrypted `.nds` only. The message names two ways to get one: GodMode9 on a 3DS console writes a
-  decrypted dump of the cartridge, and an existing file can be decrypted with an NDS ROM utility that offers
-  it. Neither way has been tried by the project. A decrypted dump's secure area starts with the bytes
-  `FF DE FF E7 FF DE FF E7` at file offset `0x4000`.
+  code (the "secure area") in the cartridge's encrypted form, which gives a different SHA-1 from a decrypted dump
+  of the same game. Both forms are accepted, and nothing has to be decrypted: the port does not use those 2 KB
+  except for two tiny system-call wrappers, which the builder writes itself over that area. The builder compares
+  the SHA-1 of the whole image after this replacement, so a hash of the file does not have to match one in the table
+  above; the builder's own check is the one that counts. Of the four combinations only two have been tried: the
+  decrypted European dump and the encrypted USA dump. The other two (encrypted Europe, decrypted USA) are covered
+  by unit tests with stand-in bytes only, not by a real dump.
 - The builder is more forgiving than a plain hash comparison: it also accepts a `.zip` with exactly one `.nds`
-  inside, a trimmed dump (cut after the used area), and a decrypted dump that still carries cartridge test data in
-  the unused header tail (it clears that area itself). It always verifies the result against the SHA-1 above.
+  inside, a trimmed dump (cut after the used area), and a dump that still carries cartridge test data in the unused
+  header tail (it clears that area itself). It always verifies the result against the SHA-1 it expects for the
+  image.
 - The builder's own check is the authoritative one. It verifies the file before it builds anything and names
   the reason when it refuses one (other game, other region, other revision, modified or damaged dump). The same
   check can be run alone, see [Command line (optional)](#command-line-optional).
@@ -250,22 +255,22 @@ port's program, `makerom`, `bannertool`, an LGPL build of `ffmpeg` (for the musi
 `dspenc`. No devkitARM, no downloads, no command line. The builder never contacts the network.
 
 **Music.** No package contains the game's music or any other game data: the DS and PSP music comes from your
-own files only. A package may include the seven base stations of a fan-made radio mod (third-party music:
-stations of GTA IV and EFLC); the window then shows them as built in. When it does not, or for the mod's four
-long stations, point the builder at your own folder of the mod
+own files only. The stations of a fan-made radio mod (third-party music: stations of GTA IV and EFLC) are
+optional and come from your own folder of the mod: point the builder at it
 ([the mod's page](https://libertycity.net/files/gta-chinatown-wars/226884-radiostations-from-gta-4-eflc.html)); the
 window shows the same link.
 
 **How far the packages are tested.** The packages are made by this repository's GitHub Actions workflow, which
 also compiles the port's program inside them. The form described here - `CTW Builder.exe` and the folder
 `files` on Windows and Linux, the app in a `.dmg` on macOS - is new. The release run for the tag `v0.2.0` (2026-12-09) was the first fully green run of
-this form on GitHub's servers, and the run for the tag `v0.2.1` (the same day) was the first with the ROM delta
-steps and was fully green too (the port's program, the tools, the Windows and Linux packages, the macOS app and
+this form on GitHub's servers (the port's program, the tools, the Windows and Linux packages, the macOS app and
 `.dmg`, the tests on Windows, Ubuntu latest and Ubuntu 22.04, the release; the macOS jobs run on `macos-15`), see
-[docs/CI.md](docs/CI.md). **By a person:** on a New Nintendo 3DS XL, a `.cia` made by the macOS app from the
-downloaded `.dmg` of v0.2.1 (with the PSP music and two extra stations) was installed and runs correctly.
-Nobody has yet started a downloaded Windows or Linux package by hand, and no `.cia` made by one has been tried
-on a console. What the workflow checks by itself:
+[docs/CI.md](docs/CI.md). **By a person:** on a New Nintendo 3DS XL, a `.cia` made by the Windows package of
+v0.2.2 (`CTW Builder.exe`, with the PSP music and two extra stations) was installed and runs correctly. The Linux
+package has not been started by a person; only the automatic checks cover it. Builds of both versions (Europe and
+USA) made by the developer's own builder with the secure-area replacement described above were installed and played
+on a New Nintendo 3DS XL (2026-12-10; a new game, more than five minutes each). A v0.4.1 build was installed and
+played on a New Nintendo 3DS XL (2026-12-10). What the workflow checks by itself:
 
 - Windows, Ubuntu 22.04 and Ubuntu latest: the builder's unit tests, the self-test of the window's local
   server, a self-check that runs every bundled tool, and a launcher test - the launcher is started without a
@@ -278,13 +283,12 @@ on a console. What the workflow checks by itself:
 Not covered by any automatic check: the window itself (the Edge / Chrome app window, the macOS window), a
 double click, the SmartScreen, antivirus and macOS first-start prompts described above, and a complete build
 with a real ROM. A complete build with a real ROM, installed and run on a console, has been done with the
-developer's own macOS build of the app and with the macOS app from the downloaded v0.2.1 `.dmg`; not with a
-Windows or Linux package.
+developer's own macOS build of the app and with the Windows package of v0.2.2; not with a Linux package.
 
 ### 3. Build the `.cia`
 
 1. Start the builder as described above. It opens in a window of its own.
-2. Choose your `.nds`.
+2. Choose your DS game dump (`.nds`, or a `.zip` with one `.nds`).
 3. Optional: choose the PSP `.iso` / `.cso`, a radio mod folder and your `dspfirm.cdc`, and tick the extra
    stations wanted.
 4. Choose the output folder.
@@ -295,8 +299,8 @@ What the optional music sources give:
 - **PSP image:** the sound of the game's own five stations, the city ambience, the jingles and the character
   themes is then always taken from the PSP recordings (better quality). The six stations that exist only in the
   PSP version (`a30`-`a35`) are **added** after the game's five when they are ticked; they never replace them.
-- **Radio mod:** the mod's stations follow after those. Stations built into the package can be ticked at
-  once; the others can be built once the mod folder is given.
+- **Radio mod:** the mod's stations follow after those. They are optional; they can be ticked once the mod
+  folder is given.
 
 The window's texts and the builder's messages are Russian or English (the note beside the `.cia` always has both). The window starts in the system's
 language (Russian on a Russian system, English on any other); the RU | EN switch at its top right changes it,
@@ -339,8 +343,9 @@ Check a ROM:
 python3 -I ctw.py rom path/to/game.nds
 ```
 
-prints `ROM ok: YGXP rev 0 ...` with the SHA-1 it computed and which form the input had, or the reason for
-refusing the file.
+prints `ROM ok: YGXP rev 0 ...` (or `YGXE`) with the SHA-1 of the whole image in the form the port uses (after the
+replacement of the secure area described above: Europe `cf584ecb...`, USA `44d317b0...`, not the hash of the file
+itself) and which form the input had, or the reason for refusing the file.
 
 Build, game only:
 
@@ -371,7 +376,7 @@ bottom screen is the DS touch screen. The port adds:
 | Input | What it does |
 |---|---|
 | Circle Pad | Moves like the D-Pad; on foot it walks in any direction ("Walking: 360"), not only the DS's eight. |
-| C-Stick | Turns the camera (off by default; three modes in the port menu). While locked on a target: picks another target in the pushed direction. |
+| C-Stick | Turns the camera (locked&sync by default when no saved settings exist; four values in the port menu, including off). While locked on a target: picks another target in the pushed direction. |
 | ZR (tap) | Free aim: a crosshair appears; R fires at it (on foot A fires too). Tap ZR twice quickly: crosshair and camera turn together. Tap again: off. |
 | ZL (tap) | Next radio station. |
 | ZL + ZR (pressed together) | Opens / closes the port menu. L + R + START + SELECT does the same. |
@@ -402,7 +407,10 @@ read for every picture, the control settings when the game runs again. The value
 `settings.txt` in the title's own save data (with the SD fallback, in `sdmc:/3ds/ctw_data/`) when the menu closes
 with something changed since it was opened, also when "Exit game" is chosen; they are read again at the next
 start. Nothing is stored for the rows of the SAVE and TEST pages and for "Exit game". A value in that file that is
-not valid is ignored and the default is used.
+not valid is ignored and the default is used. Defaults apply only when no saved settings exist on the console; saved
+settings win. Since v0.4.1 the defaults are "2D filter: sharp" and "C-stick camera: locked&sync" (before: pixel
+filter, camera off). The default values were checked in the emulator build's log and by reading the code; the port
+code with these defaults has not run on a console (the console tests ran with the old defaults).
 
 Rows that ask "A = yes" (Exit game, Export, Import) need A a second time; B or any D-Pad direction cancels.
 
@@ -415,13 +423,14 @@ card overrides that setting.
 |---|---|---|
 | 3D strength | 1.00, 1.25, **1.50**, 1.75, 2.00 | How strong the stereo depth is with the 3D slider at the top; the slider scales it from off up to this value. Left / right step through the values and stop at the ends; **A** steps up and, after 2.00, goes back to 1.00. |
 | Pop-out | low, **mid**, high | How far things in front of the screen plane (roofs, lamp posts) may come out of the screen. Steps and **A** as above (after "high" A goes back to "low"). |
+| 2D filter | pixel, soft, **sharp** | How the DS 2D layers (256x192: text, HUD, menus) are scaled by 1.25 on the top screen. **pixel**: nearest-neighbour (the behaviour before v0.4.1); letters get uneven stroke widths. **soft**: bilinear. **sharp**: each shown 2D layer is first drawn at 2x with nearest sampling into a 512x512 render target in VRAM, then scaled down with bilinear filtering; strokes are even, without the blur of soft. **sharp** uses about 3 MiB of VRAM (soft about 1 MiB), allocated only when used; if a target cannot be allocated, the port falls back to pixel. Does not change the stereo 3D. Left / right step through the values; **A** steps up and, after "sharp", goes back to "pixel". Verified on a New Nintendo 3DS XL (2026-12-10, developer test builds): all three modes were tried, sharp was judged the most comfortable; the console log shows the targets allocated and unchanged frame pacing (no late or dropped frames over 2.5 minutes). The default (sharp) was checked by reading the code; in the emulator build the default stays pixel. |
 | Wide screen | **on**, off | **on**: the 3D world fills the whole 400-pixel top screen at the same scale (more of the city to the left and right); the HUD and other 2D layers stay centred. **off**: the DS's 4:3 box. Even with "on" the 4:3 box comes back for a picture whose 2D layer covers the edges (menus, full-screen pictures). Read at the start of every picture. |
 
 ### Page CONTROLS
 
 | Row | Values (default in bold) | What it does |
 |---|---|---|
-| C-stick camera | **off**, peek, locked!sync, locked&sync | Left / right and A go round the four values. **off**: the C-Stick does not turn the camera. **peek**: the view turns by as much as the stick is pushed and, when the stick is let go, eases back behind the player. **locked!sync** ("locked, no sync"): the stick turns the view at a speed set by how far it is pushed, and the view stays turned when the stick is let go; a walking direction that is pressed keeps the camera angle of the moment it was pressed until it is released; L (the game's "camera behind the player") brings the view back. **locked&sync** ("locked, with sync"): the view turns the same way, but walking always goes by the view as it is now, and once the stick is let go the game's own camera takes over from where the view was turned (standing it stays; walking it comes round behind the player). While aiming, the C-Stick picks targets instead. On foot the game's own camera code places the camera; in a car or boat the picture itself is turned. |
+| C-stick camera | off, peek, locked!sync, **locked&sync** | Left / right and A go round the four values. **off**: the C-Stick does not turn the camera. **peek**: the view turns by as much as the stick is pushed and, when the stick is let go, eases back behind the player. **locked!sync** ("locked, no sync"): the stick turns the view at a speed set by how far it is pushed, and the view stays turned when the stick is let go; a walking direction that is pressed keeps the camera angle of the moment it was pressed until it is released; L (the game's "camera behind the player") brings the view back. **locked&sync** ("locked, with sync"): the view turns the same way, but walking always goes by the view as it is now, and once the stick is let go the game's own camera takes over from where the view was turned (standing it stays; walking it comes round behind the player). While aiming, the C-Stick picks targets instead. On foot the game's own camera code places the camera; in a car or boat the picture itself is turned. |
 | Camera speed | 0.1 ... 2.0, step 0.1, default **1.0** | How fast the camera turns with the C-Stick (also how fast the crosshair turns in the free-aim mode where the camera turns with it). |
 | Walking | **360**, 8 ways | **360**: on foot the Circle Pad's exact direction is used. **8 ways**: the eight directions of the DS's D-Pad. Menus, driving and everything else see the Circle Pad as a D-Pad in both cases. |
 | Free aim (ZR) | **on**, off | **on**: ZR (tap) shows a crosshair that the C-Stick moves; R fires at it, and on foot the game's own lock-on and auto-aim are not used meanwhile. A second tap within about a third of a second makes the C-Stick turn the camera (as locked&sync) with the crosshair ahead; the next tap switches it off. In a vehicle there is one mode only; R fires and A does what R does there (the handbrake). **off**: ZR does nothing. |
@@ -548,9 +557,10 @@ include.
 - **Is 60 fps possible?** The game logic already runs at the display rate; the 3D is 30 frames per second by the
   game's own design, as on the DS.
 - **Old 3DS / 2DS?** Not tested, and not expected to be playable. See [Which console](#which-console).
-- **USA or Japanese ROM? Another revision?** Not supported; the builder refuses them. The port's hooks and
-  patches are fixed addresses found in the Europe `YGXP` revision 0 image, and no other image has been examined.
-  See [Which ROM, and why only this one](#which-rom-and-why-only-this-one).
+- **USA or Japanese ROM? Another revision?** Europe `YGXP` revision 0 and USA `YGXE` revision 0 are supported, in
+  the regular (encrypted) and in a decrypted form; the builder refuses the rest. The port's hooks and
+  patches are fixed addresses found in these images, and no other image has been examined.
+  See [Which ROM, and why only these](#which-rom-and-why-only-these).
 - **Do I need Python, devkitARM or a compiler?** No. Download the builder for your system
   ([step 2](#2-get-the-builder)). The Windows package and the macOS app carry their own Python; Linux uses the
   `python3` that is already on the system.
@@ -571,9 +581,9 @@ Honest status at the time of writing.
 missions, eight missions chosen because they use unusual mechanics (sniper scope, helicopter, boats, bomb
 defusal and other touch-screen mini-games), stereo 3D, wide screen, the port menu and its settings, C-Stick
 camera, 360-degree walking, free aim, L/R car shooting, ZL station switching, sound, PSP music and extra
-stations, installing and starting the `.cia` from the HOME Menu, saving into the title's save data, installing
-with custom-install. Added on 2026-12-09: a `.cia` made by the macOS app from the downloaded release `.dmg` v0.2.1
-(PSP music and two extra stations) was installed and runs correctly; the optional starter save (100 %) was
+stations, installing and starting the `.cia` from the HOME Menu, saving into the title's save data, "Export save to SD" and "Import save from SD" of the port menu (a save exported from one installed build was imported into another and loaded), installing
+with custom-install. Added on 2026-12-09: a USA build made by the developer's own macOS builder was installed and played on the console
+(on 2026-12-10 both versions again, built from the regular USA dump and the decrypted European dump with the secure-area replacement of v0.4.0 - see [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md); a v0.4.1 build was installed and played on the same day); port saves exported from the USA build import into the European build and the other way round (both tried); the optional starter save (100 %) was
 tried and loads; the title shows as "GTA: Chinatown Wars (3DS edition)" in FBI's Titles list. Play sessions of 20
 to 43 minutes ran at an average of 59.7-59.8 game frames per second without a stop.
 
@@ -581,8 +591,9 @@ to 43 minutes ran at an average of 59.7-59.8 game frames per second without a st
 
 - the seed heat map inside the `.cia`, and the title text in the HOME Menu (the name in FBI's list was seen; the
   HOME Menu text was not specifically looked at);
-- Export / Import of the save through the port menu, and the SD fallback folder;
-- a `.cia` made by a downloaded Windows or Linux package (the macOS `.dmg` of v0.2.1 has been tried, see above);
+- the SD fallback folder (the save folder used when the title's own save data cannot be used);
+- importing a save dumped from a real DS cartridge, a DS emulator or a flashcard;
+- a `.cia` made by a downloaded Linux package (the Windows package of v0.2.2 has been tried, see above);
 - sleep mode (closing the lid) during play, and returning from the HOME Menu into the running game after the
   last fix in that area (checked in the emulator only);
 - the game from start to credits: nobody has played the whole story on the port yet;
@@ -595,9 +606,12 @@ to 43 minutes ran at an average of 59.7-59.8 game frames per second without a st
   features; a few rarely used DS 2D features of the picture compositor: the *sprite window* (sprites that are not
   drawn but cut out the places where layers show), *bitmap sprites* (sprites whose picture is a bitmap instead of
   tiles), *mosaic* (the blocky "pixelation" effect) and the largest bitmap background mode (a 512x1024
-  background); and the DS 3D engine's *edge marking* (coloured outlines along polygon edges). The 2D ones are
-  skipped by the compositor; the port has no code for edge marking. No place in the game where their absence is visible is known so far; whether the game uses them
-  anywhere has not been checked.
+  background). These are skipped by the compositor; no place in the game where their absence is visible is known so far,
+  and whether the game uses them anywhere has not been checked.
+- The DS 3D engine's *edge marking* (coloured outlines along polygon edges) is not drawn by the port. The game does
+  turn it on (established by reading the game's code: the display control value it writes has the edge-marking bit
+  set, and its renderer initialisation writes the edge colour table). The edge colours and which polygons are outlined
+  have not been determined; no toon-table use was found in the main ARM9 code. Not compared on a console.
 - The sound driver's sequence player (the DS's synthesized music format) is the least tested part of the sound.
 - With wide screen on, a thin black vertical line (about one or a few pixels wide) sometimes appears for a
   moment near the place where the left edge of the original (non-wide) picture would be. Seen on the console
@@ -608,7 +622,7 @@ to 43 minutes ran at an average of 59.7-59.8 game frames per second without a st
 - A title installed with custom-install was not listed in System Settings' Data Management on the test console;
   it can be removed with FBI (Titles).
 - The RU | EN switch of the builder's window is new: it is covered by automatic tests only and has not been
-  seen in an open window yet (neither the macOS window nor the Windows / Linux one).
+  seen in an open window yet (neither the macOS window nor the Windows / Linux one; the Windows window was opened by a person, but this switch was not looked at specifically).
 - Texture smoothing and PSP car models exist in the source as unfinished experiments; they are switched off and
   not part of builds.
 

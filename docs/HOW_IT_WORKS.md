@@ -148,10 +148,31 @@ a test searches the ROM's code for any 32-byte window of the recipe's literals a
 recipe records the SHA-256 of the image it must produce.
 
 **Why exactly one ROM image.** Every position in the recipe, every HLE entry and every patch is a fixed address
-found in one image: Europe, game code `YGXP`, revision 0. Other regions and revisions (for example the USA
-release) have never been examined; their code sits at different addresses, so the builder checks the image and
-refuses anything else rather than produce a build that would crash. Supporting another image is possible in
+found in the European image (game code `YGXP`, revision 0); the USA image (`YGXE`, revision 0) is accepted too, with
+its own recipe (`builder/data/prep_recipe_us.json`, made the same way and free of game bytes: no 32-byte window of its
+literals occurs in either dump). Other regions and revisions (for example the Japanese release) have never
+been examined; their code sits at different addresses, so the builder checks the image and refuses anything else
+rather than produce a build that would crash. Supporting another image is possible in
 principle, but its address tables and patches would have to be made anew - that has not been done.
+
+**The secure area is replaced, not decrypted.** The first 2 KB of a game's ARM9 code are the "secure area". On a
+regular dump they are encrypted with a key that the builder does not have (and must not ship); a decrypted dump holds
+the plain code there. The port does not use that code: it starts after the game's startup code, at the ARM9 entry
+point `0x02000800`, and the checksum of the code image that the port checks at start (CRC32 of the ARM9 image) counts
+from there on. A scan of every call, branch and jump target, every literal word and every address-building
+instruction in the ARM9 code and in all 192 overlays found a reference into the first 2 KB only in twelve short
+calls (eleven to one wrapper, one to another). The two wrappers are each two instructions: a software-interrupt call
+(`svc 3`, wait by loop; `svc 0xB`, copy / fill) and a return. The builder writes just these two wrappers at the
+addresses where that version's code calls them, fills the rest of the 2 KB with zeros, and does this for every dump
+it is given, whatever stood there (encrypted bytes, decrypted bytes, anything). Hence nothing has to be decrypted, no
+decryption key or helper file derived from the game is needed, and the image that the recipe is applied to is the same
+for every form of the same dump. The USA ARM9 code is the European code except for a dozen branch offsets and one
+word, so the same holds there with the wrappers at other addresses.
+
+This rests on an assumption that cannot be checked without running every path of the game: that the port never runs
+any other code from that area. The scan covers what can be found in the code; builds of both versions made this way
+were installed and played on a New Nintendo 3DS XL (2026-12-10, a new game, more than five minutes each, without a
+crash).
 
 ## Replacing the DS operating layer (HLE)
 
@@ -351,7 +372,11 @@ game's video memory and registers.
 - The compositor works on a snapshot of the registers, palettes and sprite table taken at the frame boundary, so
   it can run on another core while the game prepares the next frame.
 - It tracks which 8x8 tiles it drew; only changed tiles are uploaded to the GPU textures.
-- The DS's 256x192 planes are scaled by 1.25 to 320x240 by the GPU. Touch coordinates are scaled back.
+- The DS's 256x192 planes are scaled by 1.25 to 320x240 by the GPU. Touch coordinates are scaled back. The port menu's
+  "2D filter" chooses the sampling: pixel (nearest), soft (bilinear) or sharp (each shown plane is drawn at 2x with
+  nearest sampling into a 512x512 render target, then scaled down bilinearly; about 3 MiB of VRAM, allocated only when
+  used, fallback to pixel if that fails). Tried on a console as developer test builds (2026-12-10); not seen in the
+  emulator with sharp as the default (the emulator build's default is pixel).
 - Supported: text backgrounds, affine and extended backgrounds (the radar map is a rotated tile map), sprites
   including affine ones, extended palettes, windows 0 and 1, alpha blending, brightness, master brightness. Not
   yet: the sprite window, bitmap sprites, mosaic, the largest bitmap mode (and the 3D engine's edge marking is not
